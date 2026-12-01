@@ -3468,8 +3468,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
 
               const totalOperatingExpense = operatingExpensesList.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
               const grandTotalExpenses = totalDirectCost + totalOperatingExpense;
-              const netProfit = totalSalesIncome - grandTotalExpenses;
-              const profitMargin = totalSalesIncome > 0 ? ((netProfit / totalSalesIncome) * 100).toFixed(1) : '0';
 
               return (
                 <div className="space-y-6 animate-in fade-in duration-300 font-bengali">
@@ -3672,7 +3670,7 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                   </div>
 
                   {/* Top KPI Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                     <Card className="p-4 border-emerald-200 bg-gradient-to-br from-emerald-50/90 to-teal-50/40 rounded-2xl shadow-xs">
                       <p className="text-xs font-bold text-emerald-800">মোট বিক্রয় আয় (Gross Revenue)</p>
                       <p className="text-2xl font-black text-emerald-700 mt-1">{formatBnCurrency(totalSalesIncome)}</p>
@@ -3695,19 +3693,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                       <p className="text-xs font-bold text-amber-800">ব্যাবসা পরিচালন ব্যয় (OPEX)</p>
                       <p className="text-2xl font-black text-amber-600 mt-1">{formatBnCurrency(totalOperatingExpense)}</p>
                       <p className="text-[11px] font-semibold text-slate-500 mt-0.5">ভাড়া, বেতন, বিল ও বিবিধ খরচ</p>
-                    </Card>
-
-                    <Card className={cn(
-                      "p-4 rounded-2xl shadow-xs border",
-                      netProfit >= 0 ? "border-blue-200 bg-gradient-to-br from-blue-50/90 to-indigo-50/40" : "border-rose-200 bg-gradient-to-br from-rose-50/90 to-red-50/40"
-                    )}>
-                      <p className={cn("text-xs font-bold", netProfit >= 0 ? "text-blue-800" : "text-rose-800")}>
-                        {netProfit >= 0 ? 'নিট লাভ (Net Profit)' : 'নিট ক্ষতি (Net Loss)'}
-                      </p>
-                      <p className={cn("text-2xl font-black mt-1", netProfit >= 0 ? "text-emerald-700" : "text-rose-600")}>
-                        {formatBnCurrency(netProfit)}
-                      </p>
-                      <p className="text-[11px] font-semibold text-slate-500 mt-0.5">মুনাফার হার: {toBnNum(profitMargin)}%</p>
                     </Card>
                   </div>
 
@@ -4018,37 +4003,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                               {formatBnNumber(grandTotalExpenses)}
                             </td>
                           </tr>
-
-                          {/* ফাঁকা স্পেসিং রো */}
-                          <tr style={{ height: '14px', pageBreakInside: 'avoid' }}>
-                            <td colSpan={4} style={{ border: '1.5px solid #000000', padding: '3px 8px' }}></td>
-                          </tr>
-
-                          {/* 🎯 নিট লাভ / ক্ষতি সারাংশ */}
-                          <tr style={{ pageBreakInside: 'avoid', backgroundColor: '#f8fafc' }}>
-                            <td colSpan={3} style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'left', fontWeight: 800, fontSize: '14px' }}>
-                              মোট বিক্রয় আয়
-                            </td>
-                            <td style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'right', fontWeight: 800, fontSize: '14px' }}>
-                              {formatBnNumber(totalSalesIncome)}
-                            </td>
-                          </tr>
-                          <tr style={{ pageBreakInside: 'avoid', backgroundColor: '#f8fafc' }}>
-                            <td colSpan={3} style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'left', fontWeight: 800, fontSize: '14px' }}>
-                              সর্বমোট ব্যয় (ক্রয় + পরিচালনা)
-                            </td>
-                            <td style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'right', fontWeight: 800, fontSize: '14px' }}>
-                              {formatBnNumber(grandTotalExpenses)}
-                            </td>
-                          </tr>
-                          <tr style={{ pageBreakInside: 'avoid', fontWeight: 900, backgroundColor: netProfit >= 0 ? '#ecfdf5' : '#fff1f2' }}>
-                            <td colSpan={3} style={{ border: '2px solid #000000', padding: '8px 8px', textAlign: 'center', fontWeight: 900, fontSize: '16px' }}>
-                              {netProfit >= 0 ? 'নিট লাভ (Net Profit)' : 'নিট ক্ষতি (Net Loss)'}
-                            </td>
-                            <td style={{ border: '2px solid #000000', padding: '8px 8px', textAlign: 'right', fontWeight: 900, fontSize: '16px', color: netProfit >= 0 ? '#047857' : '#b91c1c' }}>
-                              {netProfit >= 0 ? formatBnNumber(netProfit) : `-${formatBnNumber(Math.abs(netProfit))}`}
-                            </td>
-                          </tr>
                         </tbody>
                       </table>
 
@@ -4352,37 +4306,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                             {formatBnNumber(grandTotalExpenses)}
                           </td>
                         </tr>
-
-                        {/* ফাঁকা স্পেসিং রো */}
-                        <tr style={{ height: '14px', pageBreakInside: 'avoid' }}>
-                          <td colSpan={4} style={{ border: '1.5px solid #000000', padding: '3px 8px' }}></td>
-                        </tr>
-
-                        {/* 🎯 নিট লাভ / ক্ষতি সারাংশ */}
-                        <tr style={{ pageBreakInside: 'avoid', backgroundColor: '#f8fafc' }}>
-                          <td colSpan={3} style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'left', fontWeight: 800, fontSize: '14px' }}>
-                            মোট বিক্রয় আয়
-                          </td>
-                          <td style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'right', fontWeight: 800, fontSize: '14px' }}>
-                            {formatBnNumber(totalSalesIncome)}
-                          </td>
-                        </tr>
-                        <tr style={{ pageBreakInside: 'avoid', backgroundColor: '#f8fafc' }}>
-                          <td colSpan={3} style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'left', fontWeight: 800, fontSize: '14px' }}>
-                            সর্বমোট ব্যয় (ক্রয় + পরিচালনা)
-                          </td>
-                          <td style={{ border: '1.5px solid #000000', padding: '6px 8px', textAlign: 'right', fontWeight: 800, fontSize: '14px' }}>
-                            {formatBnNumber(grandTotalExpenses)}
-                          </td>
-                        </tr>
-                        <tr style={{ pageBreakInside: 'avoid', fontWeight: 900, backgroundColor: netProfit >= 0 ? '#ecfdf5' : '#fff1f2' }}>
-                          <td colSpan={3} style={{ border: '2px solid #000000', padding: '8px 8px', textAlign: 'center', fontWeight: 900, fontSize: '16px' }}>
-                            {netProfit >= 0 ? 'নিট লাভ (Net Profit)' : 'নিট ক্ষতি (Net Loss)'}
-                          </td>
-                          <td style={{ border: '2px solid #000000', padding: '8px 8px', textAlign: 'right', fontWeight: 900, fontSize: '16px', color: netProfit >= 0 ? '#047857' : '#b91c1c' }}>
-                            {netProfit >= 0 ? formatBnNumber(netProfit) : `-${formatBnNumber(Math.abs(netProfit))}`}
-                          </td>
-                        </tr>
                       </tbody>
                     </table>
 
@@ -4419,7 +4342,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                             <TableHead className="font-black text-xs text-right">মোট ক্রয় (৳)</TableHead>
                             <TableHead className="font-black text-xs text-right">পরিচালন ব্যয় (৳)</TableHead>
                             <TableHead className="font-black text-xs text-right">সর্বমোট ব্যয় (৳)</TableHead>
-                            <TableHead className="font-black text-xs text-right">নিট লাভ / ক্ষতি (৳)</TableHead>
                             <TableHead className="font-black text-xs text-center">অ্যাকশন</TableHead>
                           </TableRow>
                         </TableHeader>
@@ -4478,7 +4400,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                                 (e.title?.includes('গাড়ি') || e.title?.includes('ভাড়া') || e.title?.includes('লেবার') || e.title?.includes('আনলোড')))
                             ).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
                             const mTotalExp = mCogs + mOpex;
-                            const mNet = mSales - mTotalExp;
 
                             return (
                               <TableRow 
@@ -4509,12 +4430,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                                 </TableCell>
                                 <TableCell className="text-right font-bold text-rose-700">
                                   {formatBnCurrency(mTotalExp)}
-                                </TableCell>
-                                <TableCell className={cn(
-                                  "text-right font-black",
-                                  mNet >= 0 ? "text-emerald-700" : "text-rose-600"
-                                )}>
-                                  {formatBnCurrency(mNet)}
                                 </TableCell>
                                 <TableCell className="text-center">
                                   <Button
