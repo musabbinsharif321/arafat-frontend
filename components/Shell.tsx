@@ -129,7 +129,7 @@ import { useAuth } from '@/lib/authContext';
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, role, isAdmin, isStaff, isViewer, logout } = useAuth();
+  const { user, role, isAdmin, isViewer, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -1488,13 +1488,13 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="flex items-center gap-2 sm:gap-2.5 pl-2 sm:pl-3 border-l border-slate-200">
               <div className={cn(
                 "h-8 w-8 rounded-xl flex items-center justify-center text-white font-black text-xs shadow-sm flex-shrink-0 overflow-hidden border border-slate-200",
-                role === 'staff' ? "bg-blue-600 shadow-blue-600/20" : "bg-amber-600 shadow-amber-600/20"
+                isViewer ? "bg-blue-600 shadow-blue-600/20" : "bg-amber-600 shadow-amber-600/20"
               )}>
                 {user?.avatar ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
                 ) : (
-                  role === 'staff' ? '👔' : '👑'
+                  isViewer ? '👁️' : '👑'
                 )}
               </div>
               <div className="hidden md:block text-left font-bengali">
@@ -1502,9 +1502,9 @@ export function Shell({ children }: { children: ReactNode }) {
                   <span className="truncate max-w-[140px]">{user?.full_name || user?.username || 'ইউজার'}</span>
                   <span className={cn(
                     "text-[10px] px-1.5 py-0.5 rounded-md font-bold",
-                    role === 'staff' ? "bg-blue-100 text-blue-900 border border-blue-300" : "bg-amber-100 text-amber-900 border border-amber-300"
+                    isViewer ? "bg-blue-100 text-blue-900 border border-blue-300" : "bg-amber-100 text-amber-900 border border-amber-300"
                   )}>
-                    {role === 'staff' ? 'স্টাফ' : 'অ্যাডমিন'}
+                    {isViewer ? 'ভিউয়ার' : role === 'developer' ? 'ডেভেলপার' : 'অ্যাডমিন'}
                   </span>
                 </p>
               </div>

@@ -385,16 +385,16 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
               <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs">
                 <div className={cn(
                   "w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm text-white flex-shrink-0 shadow-2xs",
-                  role === 'developer' ? "bg-purple-600 shadow-purple-600/20" : role === 'manager' ? "bg-emerald-600 shadow-emerald-600/20" : role === 'staff' ? "bg-blue-600 shadow-blue-600/20" : "bg-amber-600 shadow-amber-600/20"
+                  role === 'developer' ? "bg-purple-600 shadow-purple-600/20" : role === 'viewer' ? "bg-blue-600 shadow-blue-600/20" : "bg-amber-600 shadow-amber-600/20"
                 )}>
-                  {role === 'developer' ? '🛠️' : role === 'manager' ? '💼' : role === 'staff' ? '👔' : '👑'}
+                  {role === 'developer' ? '🛠️' : role === 'viewer' ? '👁️' : '👑'}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold text-slate-800 truncate">
                     {user.full_name || user.email || user.username}
                   </p>
                   <p className="text-[10px] font-bold text-slate-500 truncate">
-                    {role === 'developer' ? 'ডেভেলপার' : role === 'manager' ? 'ম্যানেজার' : role === 'staff' ? 'স্টাফ (ভিউয়ার)' : 'অ্যাডমিন'}
+                    {role === 'developer' ? 'ডেভেলপার' : role === 'viewer' ? 'ভিউয়ার' : 'অ্যাডমিন'}
                   </p>
                 </div>
               </div>

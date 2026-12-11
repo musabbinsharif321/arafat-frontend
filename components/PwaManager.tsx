@@ -14,10 +14,27 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function PwaManager() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isIos, setIsIos] = useState<boolean>(false);
+  const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [showIosGuide, setShowIosGuide] = useState<boolean>(false);
   const [showDesktopGuide, setShowDesktopGuide] = useState<boolean>(false);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
+
+  const checkIsIosDevice = () => {
+    if (typeof window === 'undefined') return false;
+    const ua = window.navigator.userAgent.toLowerCase();
+    return /iphone|ipad|ipod/.test(ua) || (ua.includes('macintosh') && window.navigator.maxTouchPoints > 1);
+  };
+
+  const handleDismiss = () => {
+    setIsDismissed(true);
+    try {
+      sessionStorage.setItem('pwa_banner_dismissed', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleInstallClick = useCallback(async () => {
     if (deferredPrompt) {
@@ -26,17 +43,28 @@ export function PwaManager() {
       if (choiceResult.outcome === 'accepted') {
         setDeferredPrompt(null);
       }
+    } else if (checkIsIosDevice()) {
+      setShowIosGuide(true);
     } else {
-      const isIosDevice = typeof window !== 'undefined' && /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
-      if (isIosDevice) {
-        setShowIosGuide(true);
-      } else {
-        setShowDesktopGuide(true);
-      }
+      setShowDesktopGuide(true);
     }
   }, [deferredPrompt]);
 
   useEffect(() => {
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+    setIsIos(checkIsIosDevice());
+
+    try {
+      if (sessionStorage.getItem('pwa_banner_dismissed') === '1') {
+        setIsDismissed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     // 1. Register Service Worker
     if ('serviceWorker' in navigator && process.env.NODE_ENV !== 'development') {
       navigator.serviceWorker
@@ -76,15 +104,11 @@ export function PwaManager() {
     };
   }, [handleInstallClick]);
 
-  // If already running as standalone app, don't show prompt
-  const isStandalone = typeof window !== 'undefined' && (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as any).standalone === true
-  );
-
   if (isStandalone) {
     return null;
   }
+
+  const showInstallBanner = (Boolean(deferredPrompt) || isIos) && !isDismissed;
 
   return (
     <>
@@ -99,20 +123,26 @@ export function PwaManager() {
         </div>
       )}
 
-      {/* 2. Floating Quick Install Button / Toast if prompt is available */}
-      {deferredPrompt && !isDismissed && (
+      {/* 2. Floating Quick Install Button / Toast (Android/Desktop prompt or iOS guide) */}
+      {showInstallBanner && (
         <div className="fixed bottom-5 right-5 z-40 max-w-sm w-[calc(100vw-2.5rem)] sm:w-auto bg-gradient-to-r from-amber-900 to-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-amber-500/30 font-bengali animate-in fade-in slide-in-from-bottom-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/icon-192x192.png" alt="App Icon" className="w-11 h-11 rounded-xl bg-white p-0.5 border border-white/20 shadow-md flex-shrink-0" />
               <div>
-                <h4 className="font-bold text-sm text-amber-300">ইআরপি অ্যাপ ডাউনলোড করুন</h4>
-                <p className="text-xs text-slate-300 font-medium">মোবাইল বা পিসিতে এক ক্লিকেই ইনস্টল করুন</p>
+                <h4 className="font-bold text-sm text-amber-300">
+                  {isIos && !deferredPrompt ? 'আইফোনে অ্যাপ ইনস্টল করুন' : 'ইআরপি অ্যাপ ডাউনলোড করুন'}
+                </h4>
+                <p className="text-xs text-slate-300 font-medium">
+                  {isIos && !deferredPrompt
+                    ? 'হোম স্ক্রিনে যোগ করে অ্যাপের মতো ব্যবহার করুন'
+                    : 'মোবাইল বা পিসিতে এক ক্লিকেই ইনস্টল করুন'}
+                </p>
               </div>
             </div>
             <button
-              onClick={() => setIsDismissed(true)}
+              onClick={handleDismiss}
               className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
               title="বন্ধ করুন"
             >
@@ -126,10 +156,10 @@ export function PwaManager() {
               className="flex-1 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs py-2 px-3.5 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
             >
               <Download className="w-4 h-4" />
-              ডাউনলোড / ইনস্টল করুন
+              {isIos && !deferredPrompt ? 'ইনস্টল করার নিয়ম দেখুন' : 'ডাউনলোড / ইনস্টল করুন'}
             </button>
             <button
-              onClick={() => setIsDismissed(true)}
+              onClick={handleDismiss}
               className="text-xs text-slate-400 hover:text-slate-200 px-3 py-2 font-semibold"
             >
               পরে

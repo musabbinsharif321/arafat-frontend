@@ -984,7 +984,66 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodVal(dayRodReturnKg, tru
             )}
           </div>
 
-          {/* 5. Recent Sales Mobile List */}
+          {/* 5. Quick Product Price Lookup (Mobile) */}
+          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-amber-600" />
+                <span>পণ্যের মূল্য তালিকা</span>
+              </h2>
+              <Link href="/inventory" className="text-[11px] font-bold text-[#9e771f]">
+                স্টক →
+              </Link>
+            </div>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="পণ্যের নাম খুঁজুন..."
+                value={productPriceSearch}
+                onChange={(e) => setProductPriceSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 text-xs bg-[#faf8f5] border border-[#e2d7c5] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#b88e2d]/30"
+              />
+            </div>
+            <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
+              {filteredProductPrices.map((p) => (
+                <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#faf8f5] border border-[#eee6d8]">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{p.name}</p>
+                    <p className="text-[10px] text-slate-500">স্টক: {p.stockFormatted}</p>
+                  </div>
+                  <span className="text-xs font-black text-[#8c6b1c] shrink-0">{p.purchasePriceFormatted}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 6. Low Stock Alert Mobile Card (only if needed) */}
+          {lowStockAlertList.length > 0 && (
+            <div className="rounded-3xl bg-white border border-rose-200/80 p-4 shadow-xs">
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="text-sm font-black text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  <span>কম স্টক সতর্কতা</span>
+                </h2>
+                <Link href="/inventory/low-stock" className="text-[11px] font-bold text-rose-600">
+                  সব দেখুন →
+                </Link>
+              </div>
+              <div className="space-y-1.5">
+                {lowStockAlertList.map((item, i) => (
+                  <div key={i} className="flex items-center justify-between px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-100">
+                    <span className="text-xs font-bold text-slate-800 truncate">{item.name}</span>
+                    <span className="text-[10.5px] font-black text-rose-600 bg-white px-2 py-0.5 rounded-lg border border-rose-200 shrink-0">
+                      {item.stock}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 7. Recent Sales Mobile List */}
           <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
@@ -1023,65 +1082,6 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodVal(dayRodReturnKg, tru
               ) : (
                 <p className="text-center text-xs text-slate-400 py-4">কোনো সাম্প্রতিক বিক্রয় নেই</p>
               )}
-            </div>
-          </div>
-
-          {/* 6. Low Stock Alert Mobile Card (only if needed) */}
-          {lowStockAlertList.length > 0 && (
-            <div className="rounded-3xl bg-white border border-rose-200/80 p-4 shadow-xs">
-              <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-sm font-black text-rose-700 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-rose-600" />
-                  <span>কম স্টক সতর্কতা</span>
-                </h2>
-                <Link href="/inventory/low-stock" className="text-[11px] font-bold text-rose-600">
-                  সব দেখুন →
-                </Link>
-              </div>
-              <div className="space-y-1.5">
-                {lowStockAlertList.map((item, i) => (
-                  <div key={i} className="flex items-center justify-between px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-100">
-                    <span className="text-xs font-bold text-slate-800 truncate">{item.name}</span>
-                    <span className="text-[10.5px] font-black text-rose-600 bg-white px-2 py-0.5 rounded-lg border border-rose-200 shrink-0">
-                      {item.stock}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 7. Quick Product Price Lookup (Mobile) */}
-          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
-                <Tag className="w-4 h-4 text-amber-600" />
-                <span>পণ্যের মূল্য তালিকা</span>
-              </h2>
-              <Link href="/inventory" className="text-[11px] font-bold text-[#9e771f]">
-                স্টক →
-              </Link>
-            </div>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="পণ্যের নাম খুঁজুন..."
-                value={productPriceSearch}
-                onChange={(e) => setProductPriceSearch(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 text-xs bg-[#faf8f5] border border-[#e2d7c5] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#b88e2d]/30"
-              />
-            </div>
-            <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
-              {filteredProductPrices.slice(0, 8).map((p) => (
-                <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#faf8f5] border border-[#eee6d8]">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-800 truncate">{p.name}</p>
-                    <p className="text-[10px] text-slate-500">স্টক: {p.stockFormatted}</p>
-                  </div>
-                  <span className="text-xs font-black text-[#8c6b1c] shrink-0">{p.purchasePriceFormatted}</span>
-                </div>
-              ))}
             </div>
           </div>
         </div>

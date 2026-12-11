@@ -235,7 +235,7 @@ export interface AuthUserData {
   last_name?: string;
   full_name?: string;
   phone?: string;
-  role: 'developer' | 'admin' | 'manager' | 'staff' | 'viewer';
+  role: 'developer' | 'admin' | 'viewer';
   role_display?: string;
   role_badge?: string;
   avatar?: string;

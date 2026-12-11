@@ -195,7 +195,7 @@ export default function SettingsPage() {
     full_name: '',
     phone: '',
     email: '',
-    role: 'manager' as 'admin' | 'manager' | 'staff',
+    role: 'viewer' as 'admin' | 'viewer',
     avatar: '',
     is_active: true
   });
@@ -259,7 +259,7 @@ export default function SettingsPage() {
       full_name: '',
       phone: '',
       email: '',
-      role: 'manager',
+      role: 'viewer',
       avatar: '',
       is_active: true
     });
@@ -275,7 +275,7 @@ export default function SettingsPage() {
       full_name: u.full_name || '',
       phone: u.phone || '',
       email: u.email || '',
-      role: (u.role === 'admin' || (u.role as string) === 'developer') ? 'admin' : (u.role === 'manager' ? 'manager' : 'staff'),
+      role: (u.role === 'admin' || (u.role as string) === 'developer') ? 'admin' : 'viewer',
       avatar: u.avatar || '',
       is_active: u.is_active !== false
     });
@@ -405,17 +405,12 @@ export default function SettingsPage() {
             👑 অ্যাডমিন (পূর্ণ ক্ষমতা)
           </span>
         );
-      case 'manager':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
-            💼 ম্যানেজার (লেনদেন ও বিক্রয়)
-          </span>
-        );
+      case 'viewer':
       case 'staff':
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-900 border border-blue-200">
-            👔 স্টাফ (ভিউয়ার)
+            👁️ ভিউয়ার (View Only)
           </span>
         );
     }
@@ -434,7 +429,7 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        {/* 1. MY PROFILE SETTINGS CARD (ACCESSIBLE TO ADMIN, MANAGER, STAFF, DEVELOPER) */}
+        {/* 1. MY PROFILE SETTINGS CARD (ACCESSIBLE TO ADMIN, VIEWER, DEVELOPER) */}
         <Card className="border-slate-200 shadow-sm rounded-3xl overflow-hidden bg-white">
           <CardHeader className="bg-gradient-to-r from-indigo-50/70 via-slate-50 to-purple-50/50 border-b border-slate-100 py-5 px-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1004,7 +999,7 @@ export default function SettingsPage() {
                 required
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="staff@gmail.com"
+                placeholder="viewer@gmail.com"
                 data-no-bangla="true"
                 name="email"
                 className="font-mono font-bold text-xs rounded-xl no-bangla"
@@ -1033,8 +1028,7 @@ export default function SettingsPage() {
                 </SelectTrigger>
                 <SelectContent className="font-bengali text-xs font-bold">
                   <SelectItem value="admin">👑 অ্যাডমিন (Admin - পূর্ণ নিয়ন্ত্রণ ও সেটিংস)</SelectItem>
-                  <SelectItem value="manager">💼 ম্যানেজার (Manager - বিক্রয়, ক্রয় ও লেনদেন এন্ট্রি)</SelectItem>
-                  <SelectItem value="staff">👔 স্টাফ (Staff - শুধুমাত্র দেখার অনুমতি / View Only)</SelectItem>
+                  <SelectItem value="viewer">👁️ ভিউয়ার (Viewer - শুধুমাত্র দেখার অনুমতি / View Only)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
