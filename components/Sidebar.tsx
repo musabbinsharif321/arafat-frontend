@@ -201,14 +201,17 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           )}
         >
           {/* LOGO HEADER */}
-          <div className="p-3.5 sm:p-4 border-b border-amber-800/30 bg-gradient-to-br from-[#8c6b1c] via-[#b88e2d] to-[#d4af37] relative overflow-hidden flex items-center justify-between min-h-[64px] flex-shrink-0 shadow-sm">
-            <div className="flex items-center gap-3 overflow-hidden">
-              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center p-0.5 flex-shrink-0 shadow-md border border-white/40 overflow-hidden">
+          <div className={cn(
+            "border-b border-amber-800/30 bg-gradient-to-br from-[#8c6b1c] via-[#b88e2d] to-[#d4af37] relative overflow-hidden flex items-center justify-between min-h-[64px] flex-shrink-0 shadow-sm",
+            (isExpanded || mobileOpen) ? "px-3.5 py-2.5" : "px-2 py-2.5 justify-center"
+          )}>
+            <div className={cn("flex items-center gap-2.5 overflow-hidden", !(isExpanded || mobileOpen) && "justify-center w-full")}>
+              <div className="w-12 h-11 flex items-center justify-center flex-shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img 
                   src="/logo.png" 
                   alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" 
-                  className="w-full h-full object-contain rounded-lg"
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
                 />
               </div>
               {(isExpanded || mobileOpen) && (
