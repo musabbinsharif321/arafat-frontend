@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dokan-erp-cache-v5';
+const CACHE_NAME = 'dokan-erp-cache-v6';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
