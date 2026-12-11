@@ -1,6 +1,6 @@
 {
-  "name": "মেসার্স দেলোয়ার এন্ড ব্রাদার্স - রড ও সিমেন্ট ইআরপি",
-  "short_name": "দেলোয়ার ইআরপি",
+  "name": "D&B Software - Delowar and Brothers",
+  "short_name": "D&B Software",
   "description": "মেসার্স দেলোয়ার এন্ড ব্রাদার্স - রড ও সিমেন্টের দোকানের সম্পূর্ণ ডিজিটাল ব্যবসা পরিচালনা ব্যবস্থা",
   "start_url": "/",
   "id": "/",
@@ -68,7 +68,7 @@
     },
     {
       "src": "/logo.png",
-      "sizes": "1024x1024",
+      "sizes": "1024x740",
       "type": "image/png",
       "purpose": "any"
     }

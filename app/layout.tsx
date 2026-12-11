@@ -33,7 +33,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'দেলোয়ার ব্রাদার্স',
+    title: 'D&B Software',
   },
   formatDetection: {
     telephone: false,
