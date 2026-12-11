@@ -2183,7 +2183,7 @@ function MasterReportsContent() {
                       <div className="text-center border-b-2 border-black pb-4">
                         <div className="flex items-center justify-center gap-3 mb-1">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src="/logo.png" alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" className="w-10 h-10 object-contain rounded-md border border-slate-300" />
+                          <img src="/logo.png" alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" className="w-12 h-10 object-contain" />
                           <h1 className="text-2xl font-black uppercase tracking-wide">মেসার্স দেলোয়ার এন্ড ব্রাদার্স</h1>
                         </div>
                         <p className="text-xs font-semibold">রড, সিমেন্ট ও নির্মাণ সামগ্রী সরবরাহ কেন্দ্র</p>

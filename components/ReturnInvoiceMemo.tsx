@@ -246,7 +246,7 @@ export const ReturnInvoiceMemo: React.FC<ReturnInvoiceMemoProps> = ({
             <img 
               src="/logo.png" 
               alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" 
-              className="w-12 h-12 object-contain rounded-md border border-slate-200 bg-white p-0.5 shadow-2xs shrink-0" 
+              className="w-14 h-12 object-contain shrink-0" 
             />
             <div className="space-y-0.5">
               <h1 className="text-2xl font-black text-black tracking-tight leading-tight">

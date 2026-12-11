@@ -242,7 +242,7 @@ export const PaymentVoucherMemo: React.FC<PaymentVoucherMemoProps> = ({
               <img 
                 src="/logo.png" 
                 alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" 
-                className="w-12 h-12 object-contain rounded-md border border-slate-200 bg-white p-0.5 shadow-2xs" 
+                className="w-14 h-12 object-contain" 
               />
             </div>
 

@@ -2868,7 +2868,7 @@ function TransactionsContent() {
                     <img 
                       src="/logo.png" 
                       alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" 
-                      className="w-12 h-12 object-contain rounded-lg border border-slate-200 bg-white p-0.5" 
+                      className="w-14 h-12 object-contain" 
                     />
                     <div>
                       <h2 className="text-xl font-black text-slate-900">মেসার্স দেলোয়ার এন্ড ব্রাদার্স</h2>

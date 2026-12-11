@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dokan-erp-cache-v2';
+const CACHE_NAME = 'dokan-erp-cache-v3';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -53,7 +53,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static images and fonts: Cache First strategy
+  // Static images and fonts: Stale-While-Revalidate (instant cache + background refresh)
   if (
     request.destination === 'image' ||
     request.destination === 'font' ||
@@ -61,10 +61,7 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        return fetch(request).then((networkResponse) => {
+        const networkFetch = fetch(request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
@@ -72,7 +69,9 @@ self.addEventListener('fetch', (event) => {
             });
           }
           return networkResponse;
-        }).catch(() => caches.match('/logo.png'));
+        }).catch(() => cachedResponse || caches.match('/logo.png'));
+
+        return cachedResponse || networkFetch;
       })
     );
     return;

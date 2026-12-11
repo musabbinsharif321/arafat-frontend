@@ -100,12 +100,12 @@ export default function LoginPage() {
         <div className="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 shadow-xl shadow-slate-900/5">
           {/* Header & Brand */}
           <div className="text-center mb-7">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white border border-slate-200/80 shadow-md mb-3 p-1.5 overflow-hidden">
+            <div className="inline-flex items-center justify-center w-20 h-16 mb-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img 
                 src="/logo.png" 
                 alt="মেসার্স দেলোয়ার এন্ড ব্রাদার্স" 
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain drop-shadow-sm"
               />
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
