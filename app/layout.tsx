@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Hind_Siliguri } from 'next/font/google';
+import { Inter, Noto_Sans_Bengali } from 'next/font/google';
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
@@ -13,8 +13,8 @@ const inter = Inter({
   variable: '--font-sans',
 });
 
-const hindSiliguri = Hind_Siliguri({
-  weight: ['300', '400', '500', '600', '700'],
+const notoSansBengali = Noto_Sans_Bengali({
+  weight: ['300', '400', '500', '600', '700', '800'],
   subsets: ['bengali'],
   variable: '--font-bengali',
 });
@@ -24,6 +24,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: 'cover',
 };
 
 export const metadata: Metadata = {
@@ -53,7 +54,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="bn" className={cn(inter.variable, hindSiliguri.variable, "font-bengali")} suppressHydrationWarning>
+    <html lang="bn" className={cn(inter.variable, notoSansBengali.variable, "font-bengali")} suppressHydrationWarning>
       <body suppressHydrationWarning className="bg-[#faf8f5] text-[#2e2316] min-h-screen antialiased">
         <AuthProvider>
           <BanglaInputProvider>

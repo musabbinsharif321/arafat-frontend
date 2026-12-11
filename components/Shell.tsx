@@ -2,11 +2,11 @@
 
 import { ReactNode, useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { api, TransactionData } from '@/lib/api';
 import { Button } from './ui/button';
-import { HardHat, Truck, Search, Bell, Landmark, CheckCircle2, Calendar, FileText, ShoppingCart, ArrowRight, NotebookPen, Plus, Trash2, X, Info, Menu } from 'lucide-react';
+import { HardHat, Truck, Search, Bell, Landmark, CheckCircle2, Calendar, FileText, ShoppingCart, ArrowRight, NotebookPen, Plus, Trash2, X, Info, Menu, LayoutDashboard, Receipt, ArrowRightLeft, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
@@ -128,6 +128,7 @@ import { useAuth } from '@/lib/authContext';
 
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, role, isAdmin, isStaff, isViewer, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -1383,33 +1384,33 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* Main Wrapper */}
       <div className="flex-1 flex flex-col min-w-0 z-10 relative">
         {/* Top Navbar Header */}
-        <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-3 sm:px-4 md:px-6 bg-white/95 backdrop-blur-md border-b border-[#e8dfd0] shadow-2xs print:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 h-14 sm:h-16 px-2.5 sm:px-4 md:px-6 bg-white/95 backdrop-blur-md border-b border-[#e8dfd0] shadow-2xs print:hidden">
           {/* Left: Mobile Hamburger & Search Bar */}
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-[200px] xs:max-w-xs sm:max-w-md">
+          <div className="flex items-center gap-1.5 sm:gap-3 flex-1 min-w-0 md:max-w-md">
             {/* Mobile Hamburger Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-[#4a3b2c] hover:text-[#8c6b1c] hover:bg-[#f5f0e6] rounded-xl transition-colors flex-shrink-0 cursor-pointer"
+              className="md:hidden p-2 text-[#4a3b2c] hover:text-[#8c6b1c] hover:bg-[#f5f0e6] active:scale-95 rounded-xl transition-all flex-shrink-0 cursor-pointer"
               title="মেনু খুলুন"
               aria-label="Toggle navigation menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="relative w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8c7a65]" />
+            <div className="relative w-full min-w-0">
+              <Search className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8c7a65]" />
               <input
                 type="text"
                 placeholder="সার্চ করুন..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 sm:pr-4 py-1.5 sm:py-2 text-xs sm:text-sm bg-[#f5f0e6]/70 border border-[#e2d7c5] rounded-xl text-[#2e2316] placeholder:text-[#8c7a65] focus:outline-none focus:ring-2 focus:ring-[#b88e2d]/30 focus:border-[#b88e2d] transition-all font-bengali"
+                className="w-full pl-8 sm:pl-9 pr-2.5 sm:pr-4 py-1.5 sm:py-2 text-xs sm:text-sm bg-[#f5f0e6]/70 border border-[#e2d7c5] rounded-xl text-[#2e2316] placeholder:text-[#8c7a65] focus:outline-none focus:ring-2 focus:ring-[#b88e2d]/30 focus:border-[#b88e2d] transition-all font-bengali"
               />
             </div>
           </div>
 
           {/* Right: Quick Triggers & User Profile */}
-          <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3">
+          <div className="flex items-center gap-1 sm:gap-2 md:gap-3 flex-shrink-0">
             {/* Shipping Charges Drawer Trigger */}
             <button
               onClick={() => setShowShippingDrawer(!showShippingDrawer)}
@@ -1511,10 +1512,90 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        {/* Page Content Container - Widescreen Optimized with responsive padding */}
-        <main className="flex-1 p-2 sm:p-4 md:p-6 w-full max-w-[1700px] mx-auto min-w-0">
+        {/* Page Content Container - Widescreen Optimized with responsive padding & mobile bottom-bar clearance */}
+        <main className="flex-1 px-2.5 pt-2.5 pb-24 sm:px-4 sm:pt-4 sm:pb-24 md:p-6 w-full max-w-[1700px] mx-auto min-w-0">
           {children}
         </main>
+
+        {/* Mobile Native-App Bottom Navigation Bar (Mobile Only, Desktop Unchanged) */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 backdrop-blur-lg border-t border-[#e8dfd0] shadow-[0_-6px_24px_rgba(46,35,22,0.08)] print:hidden"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          <div className="grid grid-cols-5 h-16 items-center px-1 font-bengali overflow-visible">
+            {[
+              { label: 'হোম', href: '/', icon: LayoutDashboard, match: (p: string) => p === '/' },
+              { label: 'বিক্রয়', href: '/invoices', icon: Receipt, match: (p: string) => p.startsWith('/invoices') || p.startsWith('/orders') },
+              { label: 'ক্রয়', href: '/purchases', icon: Truck, isCenter: true, match: (p: string) => p.startsWith('/purchases') },
+              { label: 'লেনদেন', href: '/transactions', icon: ArrowRightLeft, match: (p: string) => p.startsWith('/transactions') },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = item.match(pathname || '/');
+              if (item.isCenter) {
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="flex flex-col items-center justify-end pb-1.5 -mt-6 active:scale-95 transition-transform"
+                  >
+                    <div className={cn(
+                      "w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg ring-4 ring-white transition-all",
+                      isActive
+                        ? "bg-gradient-to-br from-[#7a5a12] via-[#b88e2d] to-[#e0ba45] shadow-[#b88e2d]/45"
+                        : "bg-gradient-to-br from-[#8c6b1c] via-[#b88e2d] to-[#d4af37] shadow-[#b88e2d]/35"
+                    )}>
+                      <Icon className="w-5 h-5 stroke-[2.2]" />
+                    </div>
+                    <span className={cn(
+                      "text-[10.5px] leading-none mt-1",
+                      isActive ? "font-extrabold text-[#8c6b1c]" : "font-bold text-slate-700"
+                    )}>
+                      {item.label}
+                    </span>
+                  </Link>
+                );
+              }
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-all active:scale-95",
+                    isActive ? "text-[#9e771f]" : "text-slate-500 hover:text-slate-800"
+                  )}
+                >
+                  <div className={cn(
+                    "flex items-center justify-center w-10 h-7 rounded-full transition-all",
+                    isActive && "bg-gradient-to-r from-[#b88e2d]/15 to-[#d4af37]/20 text-[#9e771f] shadow-2xs"
+                  )}>
+                    <Icon className={cn("w-4.5 h-4.5", isActive && "stroke-[2.4]")} />
+                  </div>
+                  <span className={cn("text-[10.5px] leading-none", isActive ? "font-extrabold" : "font-semibold")}>
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className={cn(
+                "flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-all active:scale-95 cursor-pointer",
+                mobileMenuOpen ? "text-[#9e771f]" : "text-slate-500 hover:text-slate-800"
+              )}
+            >
+              <div className={cn(
+                "flex items-center justify-center w-10 h-7 rounded-full transition-all",
+                mobileMenuOpen && "bg-gradient-to-r from-[#b88e2d]/15 to-[#d4af37]/20 text-[#9e771f]"
+              )}>
+                <LayoutGrid className="w-4.5 h-4.5" />
+              </div>
+              <span className="text-[10.5px] leading-none font-semibold">মেনু</span>
+            </button>
+          </div>
+        </nav>
       </div>
 
       {/* Cheque Management Drawer */}

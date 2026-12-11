@@ -816,7 +816,278 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodVal(dayRodReturnKg, tru
 
   return (
     <Shell>
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500 w-full font-bengali">
+      <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 w-full font-bengali">
+
+        {/* ==================== MOBILE APP DASHBOARD (Mobile Only) ==================== */}
+        <div className="md:hidden space-y-4">
+          {/* 1. Mobile Wallet Hero Card */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1f170b] via-[#3d2d12] to-[#7c5c1c] p-5 text-white shadow-xl shadow-amber-900/15">
+            <div className="pointer-events-none absolute -top-12 -right-12 w-40 h-40 rounded-full bg-amber-400/20 blur-2xl" />
+            <div className="pointer-events-none absolute -bottom-14 -left-10 w-40 h-40 rounded-full bg-emerald-400/10 blur-2xl" />
+
+            <div className="relative z-10 flex items-center justify-between mb-3">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold text-amber-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>লাইভ ক্যাশ ও ব্যালেন্স</span>
+              </div>
+              <span className="text-[11px] font-semibold text-amber-100/80">
+                {dailyReportData.dateFormattedBn}
+              </span>
+            </div>
+
+            <div className="relative z-10 mb-4">
+              <p className="text-[11px] font-semibold text-amber-100/75">নগদ ক্যাশ ব্যালেন্স</p>
+              <p className={cn(
+                "text-2xl font-black tracking-tight mt-0.5",
+                totalCashBalance < 0 ? "text-rose-300" : "text-white"
+              )}>
+                {formatBnCurrency(totalCashBalance)}
+              </p>
+            </div>
+
+            <div className="relative z-10 grid grid-cols-2 gap-2.5">
+              <Link href="/reports?tab=bank_list" className="rounded-2xl bg-white/10 border border-white/15 p-3 backdrop-blur-xs active:scale-95 transition-transform">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-amber-100/80">
+                  <Landmark className="w-3.5 h-3.5 text-sky-300" />
+                  <span>ব্যাংক ব্যালেন্স</span>
+                </div>
+                <p className="text-sm font-black text-white mt-1 truncate">
+                  {formatBnCurrency(totalBankBalance)}
+                </p>
+              </Link>
+
+              <Link href="/customers/dues" className="rounded-2xl bg-white/10 border border-white/15 p-3 backdrop-blur-xs active:scale-95 transition-transform">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-amber-100/80">
+                  <Banknote className="w-3.5 h-3.5 text-rose-300" />
+                  <span>মোট বকেয়া পাওনা</span>
+                </div>
+                <p className="text-sm font-black text-rose-200 mt-1 truncate">
+                  {formatBnCurrency(totalDuesAmount)}
+                </p>
+              </Link>
+            </div>
+          </div>
+
+          {/* 2. Monthly Rod & Cement Sales Pills */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl bg-white border border-[#e8dfd0] p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500">মাসিক রড বিক্রি</span>
+                <div className="w-7 h-7 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                </div>
+              </div>
+              <p className="text-base font-black text-slate-900 mt-1.5 truncate">
+                {monthlyRodAndCementSales.rodDisplayMain}
+              </p>
+              {monthlyRodAndCementSales.rodDisplaySub && (
+                <p className="text-[10.5px] font-semibold text-slate-400 mt-0.5 truncate">
+                  {monthlyRodAndCementSales.rodDisplaySub}
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#e8dfd0] p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500">মাসিক সিমেন্ট</span>
+                <div className="w-7 h-7 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <PackageCheck className="w-3.5 h-3.5" />
+                </div>
+              </div>
+              <p className="text-base font-black text-slate-900 mt-1.5 truncate">
+                {monthlyRodAndCementSales.cementBagsStr}
+              </p>
+              <p className="text-[10.5px] font-semibold text-slate-400 mt-0.5">
+                চলতি মাসের মোট
+              </p>
+            </div>
+          </div>
+
+          {/* 3. Quick Actions 3x2 App Icon Grid */}
+          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-[#b88e2d]" />
+                <span>দ্রুত শর্টকাট</span>
+              </h2>
+              <span className="text-[10px] font-bold text-slate-400">এক ট্যাপেই কাজ</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {allShortcuts.map((sc) => {
+                const Icon = sc.icon;
+                return (
+                  <Link
+                    key={sc.href}
+                    href={sc.href}
+                    className="flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl bg-[#faf8f5] border border-[#eee6d8] active:scale-95 transition-transform text-center"
+                  >
+                    <div className={cn(
+                      "w-11 h-11 rounded-2xl bg-gradient-to-br text-white flex items-center justify-center shadow-md",
+                      sc.gradient,
+                      sc.iconShadow
+                    )}>
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-800 leading-tight line-clamp-1">
+                      {sc.label}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. Today's Daily Report Mobile Card */}
+          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-black text-slate-800">আজকের ডেইলি রিপোর্ট</h2>
+                <p className="text-[10.5px] font-semibold text-slate-400">{dailyReportData.dateFormattedBn}</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyDailyReport}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#8c6b1c] to-[#b88e2d] text-white text-[11px] font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
+              >
+                {copiedReport ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedReport ? 'কপি হয়েছে' : 'কপি করুন'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-100 p-2.5">
+                <p className="text-[10px] font-bold text-emerald-700">সিমেন্ট বিক্রি / স্টক</p>
+                <p className="text-xs font-black text-slate-900 mt-0.5">
+                  {dailyReportData.formatQtyOrZero(dailyReportData.cementSoldBags)} / {dailyReportData.formatQtyOrZero(dailyReportData.totalCementStockBags)} ব্যাগ
+                </p>
+              </div>
+              <div className="rounded-2xl bg-amber-50/70 border border-amber-100 p-2.5">
+                <p className="text-[10px] font-bold text-amber-800">রড বিক্রি / স্টক</p>
+                <p className="text-xs font-black text-slate-900 mt-0.5 truncate">
+                  {dailyReportData.formatRodVal(dailyReportData.rodSoldKg)} / {dailyReportData.formatRodVal(dailyReportData.totalRodStockKg)}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTextPreview(!showTextPreview)}
+              className="w-full py-1.5 text-[11px] font-bold text-[#9e771f] bg-[#faf8f5] border border-[#e8dfd0] rounded-xl active:scale-98 transition-transform cursor-pointer"
+            >
+              {showTextPreview ? 'রিপোর্ট প্রিভিউ লুকান ▲' : 'সম্পূর্ণ টেক্সট রিপোর্ট দেখুন ▼'}
+            </button>
+
+            {showTextPreview && (
+              <pre className="p-3 rounded-2xl bg-slate-900 text-slate-100 text-[11px] font-mono whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                {dailyReportData.fullDailyReportText}
+              </pre>
+            )}
+          </div>
+
+          {/* 5. Recent Sales Mobile List */}
+          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+                <Receipt className="w-4 h-4 text-blue-600" />
+                <span>সাম্প্রতিক বিক্রয়</span>
+              </h2>
+              <Link href="/invoices" className="text-[11px] font-bold text-[#9e771f] flex items-center gap-0.5">
+                <span>সব দেখুন</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="space-y-2">
+              {recentSalesList.length > 0 ? (
+                recentSalesList.map((sale, idx) => (
+                  <div key={idx} className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#faf8f5] border border-[#eee6d8]">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{sale.customer}</p>
+                      <p className="text-[10.5px] text-slate-500 truncate">{sale.item} • {sale.time}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-xs font-black text-slate-900">{sale.amount}</p>
+                      <span className={cn(
+                        "inline-block text-[9.5px] font-bold px-2 py-0.5 rounded-full mt-0.5",
+                        sale.status === 'পরিশোধিত'
+                          ? "bg-emerald-100 text-emerald-700"
+                          : sale.status === 'আংশিক'
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-rose-100 text-rose-700"
+                      )}>
+                        {sale.status}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="text-center text-xs text-slate-400 py-4">কোনো সাম্প্রতিক বিক্রয় নেই</p>
+              )}
+            </div>
+          </div>
+
+          {/* 6. Low Stock Alert Mobile Card (only if needed) */}
+          {lowStockAlertList.length > 0 && (
+            <div className="rounded-3xl bg-white border border-rose-200/80 p-4 shadow-xs">
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="text-sm font-black text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  <span>কম স্টক সতর্কতা</span>
+                </h2>
+                <Link href="/inventory/low-stock" className="text-[11px] font-bold text-rose-600">
+                  সব দেখুন →
+                </Link>
+              </div>
+              <div className="space-y-1.5">
+                {lowStockAlertList.map((item, i) => (
+                  <div key={i} className="flex items-center justify-between px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-100">
+                    <span className="text-xs font-bold text-slate-800 truncate">{item.name}</span>
+                    <span className="text-[10.5px] font-black text-rose-600 bg-white px-2 py-0.5 rounded-lg border border-rose-200 shrink-0">
+                      {item.stock}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 7. Quick Product Price Lookup (Mobile) */}
+          <div className="rounded-3xl bg-white border border-[#e8dfd0] p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-amber-600" />
+                <span>পণ্যের মূল্য তালিকা</span>
+              </h2>
+              <Link href="/inventory" className="text-[11px] font-bold text-[#9e771f]">
+                স্টক →
+              </Link>
+            </div>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="পণ্যের নাম খুঁজুন..."
+                value={productPriceSearch}
+                onChange={(e) => setProductPriceSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 text-xs bg-[#faf8f5] border border-[#e2d7c5] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#b88e2d]/30"
+              />
+            </div>
+            <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
+              {filteredProductPrices.slice(0, 8).map((p) => (
+                <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#faf8f5] border border-[#eee6d8]">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{p.name}</p>
+                    <p className="text-[10px] text-slate-500">স্টক: {p.stockFormatted}</p>
+                  </div>
+                  <span className="text-xs font-black text-[#8c6b1c] shrink-0">{p.purchasePriceFormatted}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* ==================== DESKTOP DASHBOARD (PC Unchanged) ==================== */}
+        <div className="hidden md:block space-y-6">
         
         {/* ==================== STAT CARDS WITH UNIQUE MINI GRAPHS ==================== */}
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
@@ -1488,6 +1759,7 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodVal(dayRodReturnKg, tru
           </div>
         </div>
 
+        </div>
       </div>
     </Shell>
   );
