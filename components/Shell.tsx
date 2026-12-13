@@ -684,8 +684,8 @@ export function Shell({ children }: { children: ReactNode }) {
             shipStatus = 'paid';
           }
 
-          // Only add to Shipping Drawer if Dokan is paying (not supplier)
-          if (shipPayer !== 'supplier' && (shipCost > 0 || shipPaidAmt > 0)) {
+          // Only add to Shipping Drawer if Dokan is paying (not supplier) and not dismissed
+          if (shipPayer !== 'supplier' && !meta.shippingDismissed && (shipCost > 0 || shipPaidAmt > 0)) {
             sItems.push({
               id: String(t.id),
               invoiceId: invNo,
@@ -713,8 +713,8 @@ export function Shell({ children }: { children: ReactNode }) {
             labStatus = 'paid';
           }
 
-          // Only add to Labor Drawer if Dokan is paying (not supplier)
-          if (laborPayer !== 'supplier' && (labCost > 0 || labPaidAmt > 0)) {
+          // Only add to Labor Drawer if Dokan is paying (not supplier) and not dismissed
+          if (laborPayer !== 'supplier' && !meta.laborDismissed && (labCost > 0 || labPaidAmt > 0)) {
             lItems.push({
               id: String(t.id),
               invoiceId: invNo,
@@ -745,7 +745,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
           // 2A. Sales / Return Shipping Charges (গাড়ি ভাড়া - ড্রয়ারে যুক্ত হবে)
           const salesShipCost = Number(meta.shippingCost !== undefined ? meta.shippingCost : (meta.transportCost !== undefined ? meta.transportCost : (tAny.shipping_cost || 0)));
-          if (salesShipCost > 0) {
+          if (salesShipCost > 0 && !meta.salesShippingDismissed) {
             const isShipPaid = Boolean(meta.salesShippingPaid || meta.shippingPaid || tAny.salesShippingPaid);
             const shipPaidAmt = Number(meta.salesShippingPaidAmount !== undefined ? meta.salesShippingPaidAmount : (isShipPaid ? salesShipCost : 0));
 
@@ -785,7 +785,7 @@ export function Shell({ children }: { children: ReactNode }) {
           const cementBags = Number(meta.cementTotalBags || tAny.cementTotalBags || 0);
           const totalLoadingCost = cementCost > 0 ? cementCost : (cementRate > 0 && cementBags > 0 ? cementRate * cementBags : 0);
 
-          if (totalLoadingCost > 0 || (cementBags > 0 && cementRate > 0)) {
+          if ((totalLoadingCost > 0 || (cementBags > 0 && cementRate > 0)) && !meta.cementLoadingDismissed) {
             const isPaid = Boolean(meta.cementLoadingPaid || tAny.cementLoadingPaid);
             const loadingPaidAmt = Number(meta.cementLoadingPaidAmount !== undefined ? meta.cementLoadingPaidAmount : (isPaid ? totalLoadingCost : 0));
 
@@ -826,7 +826,7 @@ export function Shell({ children }: { children: ReactNode }) {
           const rodLaborCost = Number(meta.rodLaborCost !== undefined ? meta.rodLaborCost : (meta.chargeCalcMode === 'rate' ? rodRate * rodKg : (meta.laborCost || 0)));
           const totalRodCost = rodLaborCost > 0 ? rodLaborCost : (rodRate * rodKg);
 
-          if (totalRodCost > 0 || (rodRate > 0 && rodKg > 0)) {
+          if ((totalRodCost > 0 || (rodRate > 0 && rodKg > 0)) && !meta.rodLaborDismissed) {
             const isRodPaid = Boolean(meta.rodLaborPaid || tAny.rodLaborPaid);
             const rodPaidAmt = Number(meta.rodLaborPaidAmount !== undefined ? meta.rodLaborPaidAmount : (isRodPaid ? totalRodCost : 0));
 
@@ -866,7 +866,7 @@ export function Shell({ children }: { children: ReactNode }) {
           const cementUnloadCost = Number(meta.cementUnloadingCost !== undefined ? meta.cementUnloadingCost : (cementUnloadRate > 0 && cementBags > 0 ? cementUnloadRate * cementBags : 0));
           const totalCementUnloadCost = cementUnloadCost > 0 ? cementUnloadCost : (cementUnloadRate * cementBags);
 
-          if (totalCementUnloadCost > 0 || (cementUnloadRate > 0 && cementBags > 0)) {
+          if ((totalCementUnloadCost > 0 || (cementUnloadRate > 0 && cementBags > 0)) && !meta.cementUnloadingDismissed) {
             const isUnloadPaid = Boolean(meta.cementUnloadingPaid || tAny.cementUnloadingPaid);
             const unloadPaidAmt = Number(meta.cementUnloadingPaidAmount !== undefined ? meta.cementUnloadingPaidAmount : (isUnloadPaid ? totalCementUnloadCost : 0));
 
@@ -906,7 +906,7 @@ export function Shell({ children }: { children: ReactNode }) {
           const rodUnloadCost = Number(meta.rodUnloadingCost !== undefined ? meta.rodUnloadingCost : (rodUnloadRate > 0 && rodKg > 0 ? rodUnloadRate * rodKg : 0));
           const totalRodUnloadCost = rodUnloadCost > 0 ? rodUnloadCost : (rodUnloadRate * rodKg);
 
-          if (totalRodUnloadCost > 0 || (rodUnloadRate > 0 && rodKg > 0)) {
+          if ((totalRodUnloadCost > 0 || (rodUnloadRate > 0 && rodKg > 0)) && !meta.rodUnloadingDismissed) {
             const isRodUnloadPaid = Boolean(meta.rodUnloadingPaid || tAny.rodUnloadingPaid);
             const rodUnloadPaidAmt = Number(meta.rodUnloadingPaidAmount !== undefined ? meta.rodUnloadingPaidAmount : (isRodUnloadPaid ? totalRodUnloadCost : 0));
 
@@ -1145,6 +1145,92 @@ export function Shell({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error(err);
       toast.error('গাড়ি ভাড়া সমন্বয় করতে সমস্যা হয়েছে');
+    }
+  };
+
+  const parseTxNotesMeta = (rawTx: any) => {
+    let meta: any = {};
+    let userNote = rawTx?.notes || '';
+    if (userNote && typeof userNote === 'string' && userNote.trim().startsWith('{')) {
+      try {
+        const firstLine = userNote.split('\n')[0];
+        meta = JSON.parse(firstLine);
+        userNote = userNote.substring(firstLine.length).trim();
+      } catch {}
+    }
+    return { meta, userNote };
+  };
+
+  const handleDismissShipping = async (item: ShippingChargeItem) => {
+    if (isViewer || isSettlingPayment) return;
+    if (!window.confirm('দোকান থেকে এই গাড়ি ভাড়া পরিশোধ না করে ড্রয়ার থেকে বাদ দিতে চান? (কাস্টমারের লেজার ও ক্যাশ অপরিবর্তিত থাকবে)')) {
+      return;
+    }
+    setIsSettlingPayment(true);
+    try {
+      const t = item.rawTx;
+      const { meta, userNote } = parseTxNotesMeta(t);
+      const isSaleOrReturn =
+        item.type === 'sale' ||
+        item.type === 'sale_return' ||
+        t?.transaction_type === 'sale' ||
+        t?.transaction_type === 'sale_return';
+
+      if (isSaleOrReturn) {
+        meta.salesShippingDismissed = true;
+      } else {
+        meta.shippingDismissed = true;
+      }
+
+      const newNotes = JSON.stringify(meta) + (userNote ? `\n${userNote}` : '');
+      const txId = t?.id || item.id;
+      await api.transactions.update(txId, { notes: newNotes });
+
+      setShippingItems(prev => prev.filter(s => s.id !== item.id));
+      toast.success('গাড়ি ভাড়াটি ড্রয়ার থেকে বাদ দেওয়া হয়েছে (ক্যাশ ও লেজার অপরিবর্তিত)।');
+      void loadChequesAndOrders();
+    } catch (err) {
+      console.error(err);
+      toast.error('ড্রয়ার থেকে বাদ দিতে সমস্যা হয়েছে');
+    } finally {
+      setIsSettlingPayment(false);
+    }
+  };
+
+  const handleDismissLabor = async (item: LaborChargeItem) => {
+    if (isViewer || isSettlingPayment) return;
+    if (!window.confirm('দোকান থেকে এই লেবার খরচ পরিশোধ না করে ড্রয়ার থেকে বাদ দিতে চান? (কাস্টমারের লেজার ও ক্যাশ অপরিবর্তিত থাকবে)')) {
+      return;
+    }
+    setIsSettlingPayment(true);
+    try {
+      const t = item.rawTx;
+      const { meta, userNote } = parseTxNotesMeta(t);
+
+      if (item.type === 'loading') {
+        meta.cementLoadingDismissed = true;
+      } else if (item.type === 'rod_loading') {
+        meta.rodLaborDismissed = true;
+      } else if (item.type === 'cement_unloading') {
+        meta.cementUnloadingDismissed = true;
+      } else if (item.type === 'rod_unloading') {
+        meta.rodUnloadingDismissed = true;
+      } else {
+        meta.laborDismissed = true;
+      }
+
+      const newNotes = JSON.stringify(meta) + (userNote ? `\n${userNote}` : '');
+      const txId = t?.id || item.id;
+      await api.transactions.update(txId, { notes: newNotes });
+
+      setLaborItems(prev => prev.filter(l => l.id !== item.id));
+      toast.success('লেবার খরচটি ড্রয়ার থেকে বাদ দেওয়া হয়েছে (ক্যাশ ও লেজার অপরিবর্তিত)।');
+      void loadChequesAndOrders();
+    } catch (err) {
+      console.error(err);
+      toast.error('ড্রয়ার থেকে বাদ দিতে সমস্যা হয়েছে');
+    } finally {
+      setIsSettlingPayment(false);
     }
   };
 
@@ -2419,8 +2505,17 @@ export function Shell({ children }: { children: ReactNode }) {
                         </div>
                       )}
 
-                      {(item.dueAmount || 0) > 0 && (
-                        <div className="pt-2 flex justify-end">
+                      {(item.dueAmount || 0) > 0 && !isViewer && (
+                        <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isSettlingPayment}
+                            onClick={() => handleDismissShipping(item)}
+                            className="border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white font-bold text-xs px-3 rounded-xl cursor-pointer"
+                          >
+                            বাদ দিন (লাগবে না)
+                          </Button>
                           <Button
                             size="sm"
                             onClick={() => setSettlingShipping(item)}
@@ -2687,8 +2782,17 @@ export function Shell({ children }: { children: ReactNode }) {
                         </div>
                       )}
 
-                      {(item.dueAmount || 0) > 0 && (
-                        <div className="pt-2 flex justify-end">
+                      {(item.dueAmount || 0) > 0 && !isViewer && (
+                        <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isSettlingPayment}
+                            onClick={() => handleDismissLabor(item)}
+                            className="border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white font-bold text-xs px-3 rounded-xl cursor-pointer"
+                          >
+                            বাদ দিন (লাগবে না)
+                          </Button>
                           <Button
                             size="sm"
                             onClick={() => setSettlingLabor(item)}
