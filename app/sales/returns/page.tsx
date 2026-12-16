@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Shell } from '@/components/Shell';
+import { EditLogButton } from '@/components/EditLogButton';
 import { api, TransactionData } from '@/lib/api';
 import { 
   RotateCcw, Search, Plus, Package, User, DollarSign, FileText, X, 
@@ -97,6 +98,7 @@ interface ReturnEntry {
   cementShippingRate?: number;
   customerPayableCharges?: number;
   shopPaidCharges?: number;
+  notes?: string;
 }
 
 interface ReturnItem {
@@ -607,6 +609,7 @@ export default function SalesReturnsPage() {
             unit: i.unit || 'পিস'
           })),
           reason: cleanReason,
+          notes: r.notes || '',
           createdAt: r.created_at,
           rodLaborRate: meta.rodLaborRate,
           rodLaborCost: meta.rodLaborCost,
@@ -916,7 +919,15 @@ export default function SalesReturnsPage() {
     }
 
     try {
+      let existingReturnMeta: any = {};
+      if (editingReturn?.notes && typeof editingReturn.notes === 'string' && editingReturn.notes.trim().startsWith('{')) {
+        try {
+          existingReturnMeta = JSON.parse(editingReturn.notes.split('\n')[0]);
+        } catch {}
+      }
+
       const metaObj = {
+        ...existingReturnMeta,
         reason: reason || 'পণ্য ফেরত ও বকেয়া এডজাস্ট',
         invoiceNo: activeInvoice ? activeInvoice.invoice_no : undefined,
         chargeCalcMode,
@@ -996,6 +1007,9 @@ export default function SalesReturnsPage() {
 
       if (editingReturn) {
         await api.transactions.update(editingReturn.id, payload);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('orderUpdated'));
+        }
         toast.success('বিক্রয় রিটার্ন চালানটি আপডেট করা হয়েছে!');
       } else {
         await api.transactions.create(payload);
@@ -1112,25 +1126,28 @@ export default function SalesReturnsPage() {
               <p className="text-slate-500 text-xs mt-0.5">পণ্য ফেরত, স্টক পুনঃসংযোজন ও কাস্টমার বকেয়া সামঞ্জস্যের হিসাব</p>
             </div>
             
-            {canCreateInvoice && (
-              <Button 
-                onClick={() => {
-                  setEditingReturn(null);
-                  setSelectedCustomerId('');
-                  setReturnCart([]);
-                  resetChargeInputs();
-                  setReason('');
-                  setCashRefundPaidInput(0);
-                  setSettlementMode('due_adjust');
-                  setPaymentMethod('cash');
-                  setBankAccountId('');
-                  setIsOpen(true);
-                }}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bengali h-10 px-5 rounded-md font-bold shadow-md shadow-blue-600/20 active:scale-95 transition-all text-xs cursor-pointer"
-              >
-                <Plus className="w-4 h-4 mr-1.5" />নতুন বিক্রয় রিটার্ন তৈরি করুন
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <EditLogButton transactionType="sale_return" title="বিক্রয় রিটার্ন এডিট লগ" className="h-10 px-4 rounded-md text-xs" />
+              {canCreateInvoice && (
+                <Button 
+                  onClick={() => {
+                    setEditingReturn(null);
+                    setSelectedCustomerId('');
+                    setReturnCart([]);
+                    resetChargeInputs();
+                    setReason('');
+                    setCashRefundPaidInput(0);
+                    setSettlementMode('due_adjust');
+                    setPaymentMethod('cash');
+                    setBankAccountId('');
+                    setIsOpen(true);
+                  }}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bengali h-10 px-5 rounded-md font-bold shadow-md shadow-blue-600/20 active:scale-95 transition-all text-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 mr-1.5" />নতুন বিক্রয় রিটার্ন তৈরি করুন
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Summary Cards */}

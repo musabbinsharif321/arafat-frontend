@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { Shell } from '@/components/Shell';
+import { EditLogButton } from '@/components/EditLogButton';
 import { api } from '@/lib/api';
 import { 
   Plus, Search, Edit, Edit2, Trash2, Phone, Building2, DollarSign,
@@ -107,6 +108,8 @@ export interface PurchaseInvoice {
   driverName?: string;
   driverPhone?: string;
   deliveryAddress?: string;
+  paymentMethod?: string;
+  notes?: string;
   note?: string;
 }
 
@@ -639,6 +642,8 @@ export default function PurchasesPage() {
 
     try {
       let finalSuppId = selectedSupplier?.id;
+      let finalSuppName = selectedSupplier?.name || newSupplierData.name.trim() || newSupplierData.businessName.trim() || 'সরবরাহকারী';
+      let finalSuppPhone = selectedSupplier?.phone || toEnglishDigits(newSupplierData.phone).trim() || '';
       if (isNewSupplier && (newSupplierData.name.trim() || newSupplierData.businessName.trim())) {
         const suppName = newSupplierData.name.trim() || newSupplierData.businessName.trim();
         const createdParty = await api.parties.create({
@@ -651,6 +656,8 @@ export default function PurchasesPage() {
           district: 'গোপালগঞ্জ'
         });
         finalSuppId = String(createdParty.id);
+        finalSuppName = createdParty.name;
+        finalSuppPhone = createdParty.phone || '';
       }
 
       const pmLower = (paymentMethod || 'cash').toLowerCase();
@@ -709,12 +716,39 @@ export default function PurchasesPage() {
         finalLaborStatus = laborPaymentStatus;
       }
 
-      // Validate Cash & Bank Balance for goods, shipping, and labor costs
+      // Parse original purchase metadata when editing so dismissed/commission flags and already-deducted cash are preserved
+      const origPur = editingPurchaseId ? purchases.find(p => String(p.id) === String(editingPurchaseId)) : null;
+      let origPurMeta: any = {};
+      const origPurNotesStr = (origPur as any)?.notes || (origPur as any)?.rawNotes || '';
+      if (origPurNotesStr && typeof origPurNotesStr === 'string' && origPurNotesStr.trim().startsWith('{')) {
+        try {
+          origPurMeta = JSON.parse(origPurNotesStr.split('\n')[0]);
+        } catch {}
+      }
+
+      // Validate Cash & Bank Balance for goods, shipping, and labor costs (delta-only when editing an active purchase)
       try {
         const stats = await api.dashboard.getStats();
         const availCash = stats.totalCash || 0;
         const isSelectedBankCheck = paymentMethod === 'BankToBank' || paymentMethod === 'Cheque';
         const extraCashCosts = (shippingPayer === 'shop' ? finalShippingPaid : 0) + (laborPayer === 'shop' ? finalLaborPaid : 0);
+
+        let origCashAlreadyOut = 0;
+        let origBankAlreadyOut = 0;
+        if (origPur && origPur.status !== 'pending' && origPur.status !== 'draft' && origPur.status !== 'cancelled' && origPur.status !== 'rejected') {
+          const origPm = String(origPurMeta.paymentMethodName || origPur.paymentMethod || 'cash').toLowerCase();
+          const origIsBank = origPm.includes('banktobank') || origPm.includes('cheque') || origPm.includes('check');
+          const origPaid = Number(origPur.paidAmount || 0);
+          const origExtra =
+            (origPurMeta.shippingPayer !== 'supplier' ? Number(previousShippingPaidAmount || 0) : 0) +
+            (origPurMeta.laborPayer !== 'supplier' ? Number(previousLaborPaidAmount || 0) : 0);
+          if (origIsBank) {
+            origBankAlreadyOut = origPaid;
+            origCashAlreadyOut = origExtra;
+          } else {
+            origCashAlreadyOut = origPaid + origExtra;
+          }
+        }
 
         if (paymentOption === 'now' && Number(paidAmount) > 0 && isSelectedBankCheck) {
           const targetAccName = bankName || selectedShopBank;
@@ -726,22 +760,25 @@ export default function PurchasesPage() {
           );
           const availBank = selectedBankObj ? selectedBankObj.balance : (stats.totalBank || 0);
           const bankTitle = selectedBankObj ? `'${selectedBankObj.name}'` : 'ব্যাংক';
-          if (Number(paidAmount) > availBank) {
-            toast.error(`পর্যাপ্ত ব্যাংক ব্যালেন্স নেই! (নির্বাচিত ${bankTitle} একাউন্ট ব্যালেন্স: ৳ ${availBank.toLocaleString('bn-BD')}, প্রদান করতে চাচ্ছেন: ৳ ${Number(paidAmount).toLocaleString('bn-BD')})। অনুগ্রহ করে আগে এই ব্যাংক একাউন্টে ব্যালেন্স জমা করুন অথবা 'বাকি চালান' হিসেবে কাটুন।`);
+          const netBankNeeded = Math.max(0, Number(paidAmount) - origBankAlreadyOut);
+          if (netBankNeeded > 0 && netBankNeeded > availBank) {
+            toast.error(`পর্যাপ্ত ব্যাংক ব্যালেন্স নেই! (নির্বাচিত ${bankTitle} একাউন্ট ব্যালেন্স: ৳ ${availBank.toLocaleString('bn-BD')}, অতিরিক্ত প্রদান করতে চাচ্ছেন: ৳ ${netBankNeeded.toLocaleString('bn-BD')})। অনুগ্রহ করে আগে এই ব্যাংক একাউন্টে ব্যালেন্স জমা করুন অথবা 'বাকি চালান' হিসেবে কাটুন।`);
             return;
           }
-          if (extraCashCosts > 0 && extraCashCosts > availCash) {
-            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, গাড়ি ভাড়া ও লেবার খরচ বাবদ নগদ পরিশোধ করতে চাচ্ছেন: ৳ ${extraCashCosts.toLocaleString('bn-BD')} [গাড়ি ভাড়া: ৳${finalShippingPaid.toLocaleString('bn-BD')}, লেবার: ৳${finalLaborPaid.toLocaleString('bn-BD')}])। ক্যাশে পর্যাপ্ত ব্যালেন্স না থাকলে গাড়ি ভাড়া/লেবার নগদ পরিশোধ করা যাবে না।`);
+          const netExtraCashNeeded = Math.max(0, extraCashCosts - origCashAlreadyOut);
+          if (netExtraCashNeeded > 0 && netExtraCashNeeded > availCash) {
+            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, গাড়ি ভাড়া ও লেবার বাবদ অতিরিক্ত নগদ পরিশোধ করতে চাচ্ছেন: ৳ ${netExtraCashNeeded.toLocaleString('bn-BD')})। ক্যাশে পর্যাপ্ত ব্যালেন্স না থাকলে গাড়ি ভাড়া/লেবার নগদ পরিশোধ করা যাবে না।`);
             return;
           }
         } else {
           const totalCashOut = (paymentOption === 'now' ? Number(paidAmount) : 0) + extraCashCosts;
-          if (totalCashOut > 0 && totalCashOut > availCash) {
+          const netCashNeeded = Math.max(0, totalCashOut - origCashAlreadyOut);
+          if (netCashNeeded > 0 && netCashNeeded > availCash) {
             let breakdown = '';
             if (paymentOption === 'now' && Number(paidAmount) > 0) breakdown += `পণ্য বাবদ: ৳ ${Number(paidAmount).toLocaleString('bn-BD')}`;
             if (finalShippingPaid > 0) breakdown += `${breakdown ? ' + ' : ''}গাড়ি ভাড়া: ৳ ${finalShippingPaid.toLocaleString('bn-BD')}`;
             if (finalLaborPaid > 0) breakdown += `${breakdown ? ' + ' : ''}লেবার খরচ: ৳ ${finalLaborPaid.toLocaleString('bn-BD')}`;
-            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, মোট নগদ প্রদান করতে চাচ্ছেন: ৳ ${totalCashOut.toLocaleString('bn-BD')} [${breakdown}])। ক্যাশে পর্যাপ্ত ব্যালেন্স না থাকলে নগদ প্রদান বা গাড়ি ভাড়া/লেবার পরিশোধ করা যাবে না।`);
+            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, অতিরিক্ত নগদ প্রদান করতে চাচ্ছেন: ৳ ${netCashNeeded.toLocaleString('bn-BD')} [${breakdown}])। ক্যাশে পর্যাপ্ত ব্যালেন্স না থাকলে নগদ প্রদান বা গাড়ি ভাড়া/লেবার পরিশোধ করা যাবে না।`);
             return;
           }
         }
@@ -750,6 +787,7 @@ export default function PurchasesPage() {
       }
 
       const purchaseMeta = {
+        ...origPurMeta,
         purchaseType: purchaseType || 'rod',
         isLandedCostAuto: Boolean(isLandedCostAuto),
         paymentMethodName: paymentMethod,
@@ -784,9 +822,9 @@ export default function PurchasesPage() {
         commissionRate: commissionRate || 0,
         commissionType: commissionType,
         commissionAdjustment: commissionAdjustment,
-        commissionStatus: 'pending',
+        commissionStatus: origPurMeta.commissionStatus || 'pending',
         commissionNote: commissionNote || '',
-        previousSupplierDue: selectedSupplierDue || 0,
+        previousSupplierDue: editingPurchaseId && origPurMeta.previousSupplierDue !== undefined ? origPurMeta.previousSupplierDue : (selectedSupplierDue || 0),
         userNote: purchaseNote || ''
       };
 
@@ -812,6 +850,8 @@ export default function PurchasesPage() {
       if (editingPurchaseId) {
         await api.transactions.update(editingPurchaseId, {
           party: finalSuppId ? Number(finalSuppId) : null,
+          party_name: finalSuppName,
+          party_phone: finalSuppPhone,
           transaction_type: 'purchase',
           subtotal: round2(cartSubtotal),
           discount: compDisc,
@@ -822,6 +862,9 @@ export default function PurchasesPage() {
           items: itemsPayload,
           notes: finalNotesPayload
         });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('orderUpdated'));
+        }
         toast.success('ক্রয় ইনভয়েস সফলভাবে আপডেট করা হয়েছে!');
       } else {
         await api.transactions.create({
@@ -1066,6 +1109,7 @@ export default function PurchasesPage() {
             </div>
 
             <div className="flex items-center gap-3">
+              <EditLogButton transactionType="purchase" title="ক্রয় ইনভয়েস এডিট লগ" className="h-10 px-4 rounded-md text-xs" />
               {canCreateInvoice && (
                 <Button 
                   onClick={() => setIsTypeModalOpen(true)}

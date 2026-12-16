@@ -177,9 +177,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // Specific Permission Rules:
   // 1. Developer (সর্বোচ্চ অ্যাক্সেস): Full access, can edit and delete invoices.
-  // 2. Admin (অ্যাডমিন): Full control, can create invoices, manage customers/suppliers/products/expenses/settings, but CANNOT edit or delete invoices.
+  // 2. Admin (অ্যাডমিন): Full control, can create and edit invoices, manage customers/suppliers/products/expenses/settings, but CANNOT delete invoices.
   // 3. Viewer (ভিউয়ার): View-only across the system, cannot create, edit, or delete anything.
-  const canEditInvoice = isDeveloper;
+  const canEditInvoice = isAdmin || isDeveloper;
   const canDeleteInvoice = isDeveloper;
   const canCreateInvoice = isAdmin || isDeveloper;
   const canApproveInvoice = isAdmin || isDeveloper;

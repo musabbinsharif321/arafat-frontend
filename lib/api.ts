@@ -227,6 +227,40 @@ export interface DashboardStats {
   recentTransactions: TransactionData[];
 }
 
+export interface InvoiceEditLogChange {
+  field: string;
+  label: string;
+  old_value: string;
+  new_value: string;
+}
+
+export interface InvoiceEditLogItemDiff {
+  action: 'added' | 'removed' | 'updated';
+  product_name: string;
+  unit?: string;
+  old_qty: number;
+  new_qty: number;
+  old_price: number;
+  new_price: number;
+  old_total: number;
+  new_total: number;
+}
+
+export interface InvoiceEditLogData {
+  id: number;
+  transaction: number | null;
+  invoice_no: string;
+  transaction_type: string;
+  edited_by: number | null;
+  edited_by_name: string;
+  edited_by_role: string;
+  reason: string;
+  summary: string;
+  changes: InvoiceEditLogChange[];
+  items_diff: InvoiceEditLogItemDiff[];
+  created_at: string;
+}
+
 export interface AuthUserData {
   id: number;
   username: string;
@@ -721,6 +755,24 @@ export const api = {
   dashboard: {
     getStats: async (): Promise<DashboardStats> => {
       return request<DashboardStats>('/dashboard/stats/');
+    }
+  },
+
+  // Invoice & Transaction Edit Audit Logs
+  editLogs: {
+    list: async (params?: { transaction_type?: string; transaction_id?: number | string; search?: string }): Promise<InvoiceEditLogData[]> => {
+      try {
+        const query = new URLSearchParams();
+        if (params?.transaction_type) query.set('transaction_type', params.transaction_type);
+        if (params?.transaction_id) query.set('transaction_id', String(params.transaction_id));
+        if (params?.search) query.set('search', params.search);
+        const qs = query.toString() ? `?${query.toString()}` : '';
+        const res: any = await request<InvoiceEditLogData[]>(`/edit-logs/${qs}`);
+        return Array.isArray(res) ? res : (res?.results || []);
+      } catch (e) {
+        console.error('editLogs.list error:', e);
+        return [];
+      }
     }
   },
 

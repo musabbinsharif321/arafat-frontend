@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef, Suspense, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Shell } from '@/components/Shell';
+import { EditLogButton } from '@/components/EditLogButton';
 import { api, CustomerSiteData } from '@/lib/api';
 import { 
   Search, Eye, Printer, X, FileText, Receipt, Banknote, AlertCircle, Plus, 
@@ -1419,6 +1420,8 @@ function InvoicesContent() {
     setIsSubmitting(true);
     try {
       let finalCustId = selectedCustomer?.id;
+      let finalCustName = selectedCustomer?.name || newCustomerData.name.trim() || 'সাধারণ গ্রাহক';
+      let finalCustPhone = selectedCustomer?.phone || toEnglishDigits(newCustomerData.phone).trim() || '';
       if (isNewCustomer && newCustomerData.name.trim()) {
         const createdParty = await api.parties.create({
           party_type: 'customer',
@@ -1428,6 +1431,8 @@ function InvoicesContent() {
           district: 'গোপালগঞ্জ'
         });
         finalCustId = String(createdParty.id);
+        finalCustName = createdParty.name;
+        finalCustPhone = createdParty.phone || '';
       }
 
       const isSplitPayment = invoicePaymentMethod === 'Split';
@@ -1473,11 +1478,21 @@ function InvoicesContent() {
         }
       }
 
+      // Ensure activeSiteId actually belongs to the currently selected customer (prevents cross-customer site leak on edit)
+      const matchedCustSite = selectedSiteId !== 'none' && selectedSiteId !== 'new'
+        ? customerSites.find(s => String(s.id) === String(selectedSiteId) && (!finalCustId || String(s.customer) === String(finalCustId)))
+        : null;
       const activeSiteId = savedSiteRecord?.id 
         ? String(savedSiteRecord.id) 
-        : (selectedSiteId !== 'none' && selectedSiteId !== 'new' ? selectedSiteId : undefined);
+        : (matchedCustSite ? String(matchedCustSite.id) : undefined);
+
+      const preservedPreviousBalance =
+        editingInvoiceId && editingInvoiceMeta && editingInvoiceMeta.previousBalance !== undefined
+          ? Number(editingInvoiceMeta.previousBalance || 0)
+          : (selectedCustomer ? Number((selectedCustomer as any).totalDue || (selectedCustomer as any).due || (selectedCustomer as any).balance || (selectedCustomer as any).previousDue || (selectedCustomer as any).openingBalance || 0) : 0);
 
       const logisticsMeta = {
+        ...(editingInvoiceMeta || {}),
         discountType,
         discountPercent: Number(discountPercent || 0),
         discountFlat: Number(discountFlat || 0),
@@ -1552,7 +1567,7 @@ function InvoicesContent() {
         chequeDate: chequeDate || '',
         cashPaidAmount: finalPaidAmount > 0 ? (isSplitPayment ? Number(cashPaidAmount || 0) : (invoicePaymentMethod === 'Cash' ? Number(finalPaidAmount || 0) : 0)) : 0,
         chequePaidAmount: finalPaidAmount > 0 ? (isSplitPayment ? Number(chequePaidAmount || 0) : (invoicePaymentMethod === 'Cheque' ? Number(finalPaidAmount || 0) : 0)) : 0,
-        previousBalance: selectedCustomer ? Number((selectedCustomer as any).totalDue || (selectedCustomer as any).due || (selectedCustomer as any).balance || (selectedCustomer as any).previousDue || (selectedCustomer as any).openingBalance || 0) : 0,
+        previousBalance: preservedPreviousBalance,
         engineerId: selectedEngineer ? String(selectedEngineer.id) : '',
         engineerName: selectedEngineer ? selectedEngineer.name : '',
         engineerPhone: selectedEngineer ? (selectedEngineer.phone || '') : '',
@@ -1586,6 +1601,8 @@ function InvoicesContent() {
       if (editingInvoiceId) {
         await api.transactions.update(editingInvoiceId, {
           party: finalCustId ? Number(finalCustId) : null,
+          party_name: finalCustName,
+          party_phone: finalCustPhone,
           subtotal: safeSubtotal,
           discount: safeDiscount,
           total_amount: safeTotalAmount,
@@ -1607,6 +1624,9 @@ function InvoicesContent() {
           }),
           notes: finalNotesPayload
         });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('orderUpdated'));
+        }
         toast.success('চালান সফলভাবে এডিট ও আপডেট করা হয়েছে!');
       } else if (convertedOrderId) {
         await api.transactions.update(convertedOrderId, {
@@ -1904,14 +1924,17 @@ function InvoicesContent() {
             <p className="text-slate-500 font-bengali mt-1">চুড়ান্ত চালানের তালিকা, নগদ প্রাপ্তি ও বকেয়া চালানের হিসাব</p>
           </div>
           
-          {canCreateInvoice && (
-            <Button 
-              onClick={() => { resetCreateForm(); setIsCreateInvoiceOpen(true); }}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bengali h-12 px-6 rounded-md font-bold shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
-            >
-              <Plus className="w-5 h-5 mr-2" />সরাসরি চালান তৈরি করুন
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <EditLogButton transactionType="sale" title="বিক্রয় চালান এডিট লগ" className="h-12 px-4 rounded-md" />
+            {canCreateInvoice && (
+              <Button 
+                onClick={() => { resetCreateForm(); setIsCreateInvoiceOpen(true); }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bengali h-12 px-6 rounded-md font-bold shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
+              >
+                <Plus className="w-5 h-5 mr-2" />সরাসরি চালান তৈরি করুন
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Summary Cards */}

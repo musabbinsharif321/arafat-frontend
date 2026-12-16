@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Shell } from '@/components/Shell';
+import { EditLogButton } from '@/components/EditLogButton';
 import { api } from '@/lib/api';
 import {
   Plus, Search, Filter, Trash2, ArrowUpRight, ArrowDownRight, Wallet,
@@ -1098,9 +1099,26 @@ function TransactionsContent() {
 
     const isSelectedBankCheck = paymentMethod === 'BankToBank' || paymentMethod === 'Cheque' || paymentMethod === 'Check';
 
+    const origTxn = editingTransactionId ? transactions.find(t => String(t.id) === String(editingTransactionId)) : null;
+    let origTxnMeta: any = {};
+    if ((origTxn as any)?.notes && typeof (origTxn as any).notes === 'string' && (origTxn as any).notes.trim().startsWith('{')) {
+      try {
+        origTxnMeta = JSON.parse((origTxn as any).notes.split('\n')[0]);
+      } catch {}
+    }
+
     if (paymentType === 'expense' && Number(paidAmount) > 0) {
       try {
         const stats = await api.dashboard.getStats();
+        let origPaidBank = 0;
+        let origPaidCash = 0;
+        if (origTxn && origTxn.type === 'expense') {
+          const origPmStr = String(origTxnMeta.paymentMethodName || origTxn.paymentMethod || '').toLowerCase();
+          const origWasBank = origPmStr.includes('banktobank') || origPmStr.includes('cheque') || origPmStr.includes('check');
+          if (origWasBank) origPaidBank = Number(origTxn.amount || 0);
+          else origPaidCash = Number(origTxn.amount || 0);
+        }
+
         if (isSelectedBankCheck) {
           const targetAccName = bankName || selectedShopBank;
           const selectedBankObj = banks.find(b => 
@@ -1111,15 +1129,17 @@ function TransactionsContent() {
           );
           const availBank = selectedBankObj ? selectedBankObj.balance : (stats.totalBank || 0);
           const bankTitle = selectedBankObj ? `'${selectedBankObj.name}'` : 'ব্যাংক';
-          if (Number(paidAmount) > availBank) {
-            toast.error(`পর্যাপ্ত ব্যাংক ব্যালেন্স নেই! (নির্বাচিত ${bankTitle} একাউন্ট ব্যালেন্স: ৳ ${availBank.toLocaleString('bn-BD')}, প্রদান করতে চাচ্ছেন: ৳ ${Number(paidAmount).toLocaleString('bn-BD')})। অনুগ্রহ করে আগে এই ব্যাংক একাউন্টে ব্যালেন্স জমা করুন।`);
+          const netBankNeeded = Math.max(0, Number(paidAmount) - origPaidBank);
+          if (netBankNeeded > 0 && netBankNeeded > availBank) {
+            toast.error(`পর্যাপ্ত ব্যাংক ব্যালেন্স নেই! (নির্বাচিত ${bankTitle} একাউন্ট ব্যালেন্স: ৳ ${availBank.toLocaleString('bn-BD')}, অতিরিক্ত প্রদান করতে চাচ্ছেন: ৳ ${netBankNeeded.toLocaleString('bn-BD')})। অনুগ্রহ করে আগে এই ব্যাংক একাউন্টে ব্যালেন্স জমা করুন।`);
             return;
           }
         } else {
-          // Cash & Bank Transfer: check Cash balance
+          // Cash & Bank Transfer: check Cash balance (delta-only on edit)
           const availCash = stats.totalCash || 0;
-          if (Number(paidAmount) > availCash) {
-            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, প্রদান করতে চাচ্ছেন: ৳ ${Number(paidAmount).toLocaleString('bn-BD')})। অনুগ্রহ করে আগে ক্যাশে ব্যালেন্স জমা করুন।`);
+          const netCashNeeded = Math.max(0, Number(paidAmount) - origPaidCash);
+          if (netCashNeeded > 0 && netCashNeeded > availCash) {
+            toast.error(`পর্যাপ্ত নগদ ক্যাশ ব্যালেন্স নেই! (বর্তমান ক্যাশ ব্যালেন্স: ৳ ${availCash.toLocaleString('bn-BD')}, অতিরিক্ত প্রদান করতে চাচ্ছেন: ৳ ${netCashNeeded.toLocaleString('bn-BD')})। অনুগ্রহ করে আগে ক্যাশে ব্যালেন্স জমা করুন।`);
             return;
           }
         }
@@ -1160,6 +1180,9 @@ function TransactionsContent() {
 
       if (editingTransactionId) {
         await api.transactions.update(editingTransactionId, payload);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('orderUpdated'));
+        }
         toast.success('পেমেন্ট সফলভাবে আপডেট করা হয়েছে');
       } else {
         await api.transactions.create(payload);
@@ -1397,6 +1420,7 @@ function TransactionsContent() {
 
             {/* TOP ACTION BUTTONS */}
             <div className="flex flex-wrap items-center gap-2.5">
+              <EditLogButton transactionType="payment_in,payment_out" title="পেমেন্ট ও লেনদেন এডিট লগ" className="h-11 px-4 rounded-xl text-xs" />
               {canCreateInvoice && (
                 <>
                   <Button 

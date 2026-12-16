@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Shell } from '@/components/Shell';
+import { EditLogButton } from '@/components/EditLogButton';
 import { api, CustomerSiteData } from '@/lib/api';
 import { 
   Search, Eye, Printer, X, FileText, Receipt, Banknote, AlertCircle, Trash2, CheckCircle2, Plus, 
@@ -543,6 +544,8 @@ export default function OrdersPage() {
 
     try {
       let finalCustId = selectedCustomer?.id;
+      let finalCustName = selectedCustomer?.name || newCustomerData.name.trim() || 'সাধারণ গ্রাহক';
+      let finalCustPhone = selectedCustomer?.phone || toEnglishDigits(newCustomerData.phone).trim() || '';
       if (isNewCustomer && newCustomerData.name.trim()) {
         const createdParty = await api.parties.create({
           party_type: 'customer',
@@ -553,6 +556,8 @@ export default function OrdersPage() {
           district: 'গোপালগঞ্জ'
         });
         finalCustId = String(createdParty.id);
+        finalCustName = createdParty.name;
+        finalCustPhone = createdParty.phone || '';
       }
 
       let savedSiteRecord: CustomerSiteData | null = null;
@@ -605,6 +610,8 @@ export default function OrdersPage() {
       if (editingOrderId) {
         await api.transactions.update(editingOrderId, {
           party: finalCustId ? Number(finalCustId) : null,
+          party_name: finalCustName,
+          party_phone: finalCustPhone,
           subtotal: cartSubtotal,
           discount: cartTotalDiscount,
           total_amount: cartGrandTotal,
@@ -770,14 +777,17 @@ export default function OrdersPage() {
             <p className="text-slate-500 font-bengali mt-1">দোকানের সকল বিক্রয় অর্ডারের তালিকা ও চালান ব্যবস্থাপনা</p>
           </div>
           
-          {canCreateInvoice && (
-            <Button 
-              onClick={handleOpenCreateModal}
-              className="bg-orange-600 hover:bg-orange-700 text-white font-bengali h-12 px-6 rounded-md font-bold shadow-md shadow-orange-600/20 active:scale-95 transition-all cursor-pointer"
-            >
-              <Plus className="w-5 h-5 mr-2" />নতুন অর্ডার তৈরি করুন
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <EditLogButton transactionType="order" title="বিক্রয় অর্ডার এডিট লগ" className="h-12 px-4 rounded-md" />
+            {canCreateInvoice && (
+              <Button 
+                onClick={handleOpenCreateModal}
+                className="bg-orange-600 hover:bg-orange-700 text-white font-bengali h-12 px-6 rounded-md font-bold shadow-md shadow-orange-600/20 active:scale-95 transition-all cursor-pointer"
+              >
+                <Plus className="w-5 h-5 mr-2" />নতুন অর্ডার তৈরি করুন
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Summary Widgets */}
