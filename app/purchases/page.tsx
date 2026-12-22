@@ -1273,7 +1273,86 @@ export default function PurchasesPage() {
 
           {/* PURCHASES DATA TABLE CARD MATCHING SALES INVOICES TABLE */}
           <Card className="border border-slate-200/80 shadow-md rounded-md bg-white overflow-hidden">
-            <CardContent className="p-0 overflow-x-auto custom-scrollbar">
+            {/* Mobile Card List (md:hidden) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {loading ? (
+                <div className="text-center py-16 text-slate-400 font-bengali font-bold text-sm">লোড হচ্ছে...</div>
+              ) : filteredPurchases.length === 0 ? (
+                <div className="text-center py-16 text-slate-400">
+                  <Receipt className="w-10 h-10 mx-auto mb-2 opacity-20" />
+                  <p className="font-bengali font-bold text-sm">কোনো ক্রয় ইনভয়েস পাওয়া যায়নি</p>
+                </div>
+              ) : (
+                paginatedPurchases.map((p) => {
+                  const invNo = p.purchaseId || p.id ? (p.id.startsWith('PUR') ? p.id : `PUR-${p.id.slice(-6).toUpperCase()}`) : 'PUR-000101';
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedPurchase(p)}
+                      className="p-3.5 space-y-2.5 active:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-slate-900 text-xs bg-slate-100 px-1.5 py-0.5 rounded">
+                              {toBengaliDigits(invNo)}
+                            </span>
+                            <span className="text-[11px] text-slate-500 font-medium">{formatDate(p.createdAt)}</span>
+                          </div>
+                          <p className="font-black text-slate-900 text-sm mt-1 truncate">{p.supplierName}</p>
+                          {p.supplierPhone && (
+                            <p className="text-[11px] text-slate-400 font-mono">{toBengaliDigits(p.supplierPhone)}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                          <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-black border",
+                            p.paymentStatus === 'পরিশোধিত' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                            p.paymentStatus === 'আংশিক' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                            'bg-rose-50 text-rose-700 border-rose-200'
+                          )}>
+                            {p.paymentStatus}
+                          </span>
+                          <TableRowActionMenu
+                            onView={() => setSelectedPurchase(p)}
+                            onPrint={() => handleDirectPrintPurchase(p)}
+                            onEdit={() => handleEditPurchase(p)}
+                            onDelete={() => handleDeletePurchase(p)}
+                            onApprove={canApproveInvoice ? () => handleApprovePurchase(p) : undefined}
+                            isPending={p.status === 'pending' || p.status === 'draft' || p.status === 'অপেক্ষমান'}
+                            canEdit={canEditInvoice}
+                            canDelete={canDeleteInvoice}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
+                        <div>
+                          <span className="text-[10px] text-slate-400 block font-semibold">মোট বিল</span>
+                          <span className="font-mono font-black text-slate-900">
+                            ৳ {toBengaliDigits((p.totalAmount || 0).toLocaleString('en-IN'))}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 block font-semibold">পরিশোধিত</span>
+                          <span className="font-mono font-bold text-emerald-600">
+                            ৳ {toBengaliDigits((p.paidAmount || 0).toLocaleString('en-IN'))}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-400 block font-semibold">পাওনা</span>
+                          <span className="font-mono font-black text-rose-600">
+                            ৳ {toBengaliDigits((p.dueAmount || 0).toLocaleString('en-IN'))}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <CardContent className="hidden md:block p-0 overflow-x-auto custom-scrollbar">
               <Table>
                 <TableHeader className="bg-slate-50/80 border-b border-slate-100">
                   <TableRow className="hover:bg-transparent">

@@ -808,7 +808,94 @@ export default function SettingsPage() {
               </Button>
             </CardHeader>
 
-            <CardContent className="p-0">
+            {/* Mobile User Access Cards (md:hidden) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {usersLoading ? (
+                <div className="py-10 text-center text-slate-400 font-bold text-xs">
+                  ব্যবহারকারীদের তালিকা লোড হচ্ছে...
+                </div>
+              ) : usersList.length === 0 ? (
+                <div className="py-10 text-center text-slate-400 font-bold text-xs">
+                  কোনো অনুমোদিত জিমেইল বা ব্যবহারকারী পাওয়া যায়নি
+                </div>
+              ) : (
+                usersList.map((u) => {
+                  const isActive = u.is_active !== false;
+                  return (
+                    <div key={u.id} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={cn(
+                            "w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 border overflow-hidden",
+                            isActive ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-slate-100 border-slate-200 text-slate-400"
+                          )}>
+                            {u.avatar ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img src={u.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                            ) : (
+                              (u.full_name || u.email || u.username)[0]?.toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-black text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+                              <span className="truncate">{u.full_name || u.username}</span>
+                              {currentUser?.id === u.id && (
+                                <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold">আপনি</span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-indigo-600 font-mono font-bold truncate mt-0.5">
+                              {u.email || `@${u.username}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenEditUser(u)}
+                            className="h-8 w-8 p-0 rounded-lg hover:bg-blue-50 text-slate-600 hover:text-blue-600 cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </Button>
+                          {currentUser?.id !== u.id && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDeleteUser(u.id, u.full_name || u.username)}
+                              disabled={deletingUserId === u.id}
+                              className="h-8 w-8 p-0 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <div>{getRoleBadge(u.role)}</div>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleUserActive(u)}
+                          disabled={currentUser?.id === u.id}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer select-none",
+                            isActive
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-rose-50 text-rose-700 border-rose-200"
+                          )}
+                        >
+                          <span className={cn("w-1.5 h-1.5 rounded-full", isActive ? "bg-emerald-500" : "bg-rose-500")} />
+                          <span>{isActive ? 'সক্রিয়' : 'বন্ধ'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <CardContent className="hidden md:block p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>

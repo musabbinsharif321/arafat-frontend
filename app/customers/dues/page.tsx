@@ -495,7 +495,73 @@ export default function CustomerDuesPage() {
         {/* DATA TABLE CONTAINER */}
         <Card className="bg-white border border-slate-200/90 rounded-2xl shadow-2xs overflow-hidden">
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
+            {/* Mobile Card List (md:hidden) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {loading ? (
+                <div className="text-center py-16 text-slate-400 font-bold text-sm">লোড হচ্ছে...</div>
+              ) : displayedCustomers.length === 0 ? (
+                <div className="text-center py-16 text-slate-400">
+                  <Receipt className="w-10 h-10 mx-auto mb-2 opacity-20" />
+                  <p className="font-bold text-sm">কোনো রেকর্ড পাওয়া যায়নি</p>
+                </div>
+              ) : (
+                paginatedCustomers.map((c, idx) => (
+                  <div key={c.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-bold text-slate-400">
+                            #{toBengaliDigits(startIndex + idx + 1)}
+                          </span>
+                          <span className="font-black text-slate-900 text-sm truncate">{c.name}</span>
+                        </div>
+                        {c.businessName && c.businessName !== c.name && (
+                          <p className="text-[11px] text-slate-500 font-semibold truncate">{c.businessName}</p>
+                        )}
+                      </div>
+                      <div className="text-right flex-shrink-0 font-mono font-black text-sm">
+                        {c.dueAmount > 0 ? (
+                          <span className="text-rose-600">৳ {formatBnCurrency(c.dueAmount)}</span>
+                        ) : c.advanceAmount > 0 ? (
+                          <span className="text-emerald-600">৳ {formatBnCurrency(c.advanceAmount)} (জমা)</span>
+                        ) : (
+                          <span className="text-slate-400">০.০০</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                      <span className="truncate">{c.address || 'ঠিকানা নেই'}</span>
+                      <span className="font-mono font-bold text-slate-800 flex-shrink-0">
+                        {toBengaliDigits(c.phone)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      {c.dueAmount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenWaive(c)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-xs transition-colors border border-rose-200/80 cursor-pointer active:scale-95"
+                        >
+                          <DollarSign className="w-3.5 h-3.5 text-rose-600" />
+                          <span>মওকুফ</span>
+                        </button>
+                      )}
+                      <Link
+                        href={`/customers/${c.id}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs transition-colors border border-blue-200/70 active:scale-95"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> লেজার দেখুন
+                      </Link>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table (hidden md:block) */}
+            <div className="hidden md:block overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50 border-b border-slate-200 text-slate-700">
                   <TableRow>

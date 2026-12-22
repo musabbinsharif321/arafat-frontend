@@ -1713,7 +1713,106 @@ function TransactionsContent() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto custom-scrollbar">
+                {/* Mobile Card List (md:hidden) */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {loading ? (
+                    <div className="text-center py-14 text-slate-400 font-bold text-sm">লোড হচ্ছে...</div>
+                  ) : filteredTransactions.length === 0 ? (
+                    <div className="text-center py-14 text-slate-400">
+                      <Receipt className="w-10 h-10 mx-auto mb-2 opacity-20" />
+                      <p className="font-bold text-sm">কোনো পেমেন্ট বা লেনদেনের রেকর্ড পাওয়া যায়নি</p>
+                    </div>
+                  ) : (
+                    paginatedTransactions.map((t, idx) => {
+                      const method = t.paymentMethod || (t.accountType === 'bank' ? 'Bank' : 'Cash');
+                      const isTransfer = t.category === 'ব্যালেন্স ট্রান্সফার' || t.partyName?.includes('➔') || String(t.notes || '').includes('[ব্যালেন্স ট্রান্সফার');
+                      const isAddMoney = !isTransfer && (t.type === 'contra' || t.category === 'টাকা যোগ');
+                      const isLoanIn = t.category === 'লোন গ্রহণ' || t.raw?.transaction_type === 'loan_in';
+                      const isContra = isTransfer || isAddMoney || t.type === 'contra';
+                      const isIncome = (t.type === 'income' || t.category === 'পেমেন্ট গ্রহণ' || isLoanIn) && !isContra;
+                      const isExpense = (t.type === 'expense' || t.category === 'পেমেন্ট প্রদান') && !isContra;
+
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => setSelectedTxnForView(t)}
+                          className="p-3.5 space-y-2 active:bg-slate-50 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-[10px] font-black text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                                  {toBengaliDigits(t.paymentId || `PAY-2026-${(100145 - idx)}`)}
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-500">{formatDate(t.createdAt)}</span>
+                              </div>
+                              <p className="font-black text-slate-900 text-sm mt-1 truncate">{t.partyName || 'সাধারণ পার্টি'}</p>
+                              {t.siteName && (
+                                <p className="text-[10px] text-blue-600 font-bold flex items-center gap-1 mt-0.5">
+                                  <MapPin className="w-2.5 h-2.5" />
+                                  <span className="truncate">{t.siteName}</span>
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                              <span className={cn(
+                                "font-black text-sm",
+                                isLoanIn ? "text-purple-700" : isIncome ? "text-emerald-700" : isExpense ? "text-orange-700" : "text-blue-700"
+                              )}>
+                                {isLoanIn ? '+' : isIncome ? '+' : isExpense ? '-' : '+'} ৳ {toBengaliDigits((t.amount || 0).toLocaleString('bn-BD'))}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={(e) => handleToggleMenu(e, t.id)}
+                                className={cn(
+                                  "h-8 w-8 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md",
+                                  openMenuId === t.id && "bg-slate-100 text-slate-900"
+                                )}
+                                title="মেনু"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className={cn(
+                              "inline-flex items-center gap-1 font-bold px-2 py-0.5 rounded-md border",
+                              isLoanIn && "bg-purple-50 text-purple-700 border-purple-200",
+                              !isLoanIn && isIncome && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                              isExpense && "bg-orange-50 text-orange-700 border-orange-200",
+                              isTransfer && "bg-indigo-50 text-indigo-700 border-indigo-200",
+                              isAddMoney && "bg-blue-50 text-blue-700 border-blue-200"
+                            )}>
+                              {isTransfer ? 'ব্যালেন্স ট্রান্সফার' : isAddMoney ? 'টাকা যোগ' : isLoanIn ? 'লোন গ্রহণ' : (t.category || (isIncome ? 'পেমেন্ট গ্রহণ' : 'পেমেন্ট প্রদান'))}
+                            </span>
+
+                            <span className={cn("inline-flex items-center gap-1 font-bold px-2 py-0.5 rounded-md border",
+                              method === 'Cash' && "bg-slate-50 text-slate-700 border-slate-200",
+                              method === 'Bank' && "bg-blue-50 text-blue-700 border-blue-200",
+                              method === 'Check' && "bg-amber-50 text-amber-700 border-amber-200"
+                            )}>
+                              {method === 'Cash' && '💵 নগদ'}
+                              {method === 'Bank' && '🏦 ব্যাংক'}
+                              {method === 'Check' && '📄 চেক'}
+                            </span>
+                          </div>
+
+                          {(t.referenceNo || t.description) && (
+                            <p className="text-[11px] font-mono text-slate-500 truncate">
+                              {toBengaliDigits(t.referenceNo || t.description || '')}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Desktop Table (hidden md:block) */}
+                <div className="hidden md:block overflow-x-auto custom-scrollbar">
                   <Table>
                     <TableHeader className="bg-slate-50 border-b border-slate-200">
                       <TableRow className="hover:bg-transparent">
