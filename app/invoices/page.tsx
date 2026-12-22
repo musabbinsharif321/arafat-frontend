@@ -449,6 +449,22 @@ function InvoicesContent() {
   // Pagination States
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [debouncedInvoiceSearch, setDebouncedInvoiceSearch] = useState<string>('');
+  const [invoiceSummary, setInvoiceSummary] = useState<{
+    totalPages: number;
+    filteredCount: number;
+    totalCount: number;
+    totalSales: number;
+    totalPaid: number;
+    totalDue: number;
+  }>({
+    totalPages: 1,
+    filteredCount: 0,
+    totalCount: 0,
+    totalSales: 0,
+    totalPaid: 0,
+    totalDue: 0,
+  });
 
   const handleSaveDefaultCharges = () => {
     if (typeof window !== 'undefined') {
@@ -468,124 +484,112 @@ function InvoicesContent() {
     }
   };
 
-  const loadInvoicesData = async () => {
+  const mapSaleRowToInvoice = (s: any): Invoice => {
+    let meta: any = {};
+    let cleanNote = s.notes || '';
+    if (s.notes) {
+      try {
+        if (s.notes.trim().startsWith('{')) {
+          const idx = s.notes.indexOf('\n');
+          const jsonStr = idx !== -1 ? s.notes.substring(0, idx) : s.notes;
+          meta = JSON.parse(jsonStr);
+          cleanNote = meta.userNote !== undefined ? meta.userNote : (idx !== -1 ? s.notes.substring(idx + 1) : '');
+        }
+      } catch {
+        meta = {};
+      }
+    }
+
+    return {
+      id: String(s.id),
+      orderId: s.invoice_no,
+      customerName: s.party_name || 'গ্রাহক',
+      customerPhone: s.party_phone || '',
+      customerId: String(s.party || ''),
+      engineerId: meta.engineerId || meta.engineer_id || '',
+      engineerName: meta.engineerName || meta.engineer_name || '',
+      engineerPhone: meta.engineerPhone || meta.engineer_phone || '',
+      items: (s.items || []).map((i: any) => ({
+        id: String(i.product || ''),
+        name: formatProductName(i.product_name),
+        price: i.price,
+        quantity: i.quantity,
+        unit: i.unit || 'পিস',
+        total: i.total
+      })),
+      subtotal: Number(s.subtotal || 0),
+      discount: Number(s.discount || meta.discountFlat || 0),
+      vatTax: Number(s.tax || 0),
+      shippingCost: Number(meta.transportCost || meta.shippingCost || 0),
+      laborCost: Number(meta.laborCost || 0),
+      totalAmount: Number(s.total_amount || 0),
+      paidAmount: Number(s.paid_amount || 0),
+      dueAmount: Number(s.due_amount || 0),
+      paymentStatus: s.due_amount <= 0 ? 'পরিশোধিত' : (s.paid_amount || 0) > 0 ? 'আংশিক' : 'বাকি',
+      stage: s.status === 'pending' || s.status === 'draft' ? 'pending' : 'approved',
+      status: s.status || 'pending',
+      createdAt: s.created_at,
+      customerSiteId: s.customer_site ? String(s.customer_site) : (meta.customerSiteId ? String(meta.customerSiteId) : ''),
+      siteName: s.site_name || meta.siteName || meta.site_name || '',
+      siteAddress: s.site_address || meta.siteAddress || meta.site_address || meta.deliveryAddress || '',
+      siteContact: s.site_contact || meta.siteContact || meta.site_contact || '',
+      vehicleNo: meta.vehicleNo || '',
+      driverName: meta.driverName || '',
+      driverPhone: meta.driverPhone || '',
+      deliveryAddress: meta.deliveryAddress || '',
+      note: cleanNote,
+      paymentMethod: s.payment_method || 'cash',
+      paymentMethodName: meta.paymentMethodName || s.payment_method || 'cash',
+      bankName: meta.bankName || s.cheque_bank || '',
+      accountNo: meta.accountNo || '',
+      transactionRef: meta.transactionRef || '',
+      receiverShopBank: meta.receiverShopBank || meta.selectedShopBank || '',
+      senderBankName: meta.senderBankName || '',
+      senderAccountNo: meta.senderAccountNo || '',
+      senderTxnRef: meta.senderTxnRef || '',
+      chequeNo: meta.chequeNo || s.cheque_number || '',
+      chequeDate: meta.chequeDate || (s.cheque_due_date ? String(s.cheque_due_date) : ''),
+      cashPaidAmount: Number(meta.cashPaidAmount || 0),
+      chequePaidAmount: Number(meta.chequePaidAmount || 0),
+      chargeCalcMode: meta.chargeCalcMode,
+      rodLaborRate: meta.rodLaborRate !== undefined ? Number(meta.rodLaborRate) : undefined,
+      rodShippingRate: meta.rodShippingRate !== undefined ? Number(meta.rodShippingRate) : undefined,
+      rodLaborCost: meta.rodLaborCost !== undefined ? Number(meta.rodLaborCost) : undefined,
+      rodShippingCost: meta.rodShippingCost !== undefined ? Number(meta.rodShippingCost) : undefined,
+      rodRingTotalKg: meta.rodRingTotalKg !== undefined ? Number(meta.rodRingTotalKg) : undefined,
+      rodLoadingToCustomerLedger: meta.rodLoadingToCustomerLedger !== undefined ? Boolean(meta.rodLoadingToCustomerLedger) : undefined,
+      rodUnloadingRate: meta.rodUnloadingRate !== undefined ? Number(meta.rodUnloadingRate) : undefined,
+      rodUnloadingCost: meta.rodUnloadingCost !== undefined ? Number(meta.rodUnloadingCost) : undefined,
+      rodUnloadingToCustomerLedger: meta.rodUnloadingToCustomerLedger !== undefined ? Boolean(meta.rodUnloadingToCustomerLedger) : undefined,
+      cementLaborRate: meta.cementLaborRate !== undefined ? Number(meta.cementLaborRate) : undefined,
+      cementShippingRate: meta.cementShippingRate !== undefined ? Number(meta.cementShippingRate) : undefined,
+      cementLaborCost: meta.cementLaborCost !== undefined ? Number(meta.cementLaborCost) : undefined,
+      cementShippingCost: meta.cementShippingCost !== undefined ? Number(meta.cementShippingCost) : undefined,
+      cementTotalBags: meta.cementTotalBags !== undefined ? Number(meta.cementTotalBags) : undefined,
+      cementLoadingToCustomerLedger: meta.cementLoadingToCustomerLedger !== undefined ? Boolean(meta.cementLoadingToCustomerLedger) : undefined,
+      cementUnloadingRate: meta.cementUnloadingRate !== undefined ? Number(meta.cementUnloadingRate) : undefined,
+      cementUnloadingCost: meta.cementUnloadingCost !== undefined ? Number(meta.cementUnloadingCost) : undefined,
+      cementUnloadingToCustomerLedger: meta.cementUnloadingToCustomerLedger !== undefined ? Boolean(meta.cementUnloadingToCustomerLedger) : undefined,
+      shippingCostToCustomerLedger: meta.shippingCostToCustomerLedger !== undefined ? Boolean(meta.shippingCostToCustomerLedger) : (meta.shippingToCustomerLedger !== undefined ? Boolean(meta.shippingToCustomerLedger) : undefined),
+      engineerRodRate: meta.engineerRodRate !== undefined ? Number(meta.engineerRodRate) : undefined,
+      engineerCementRate: meta.engineerCementRate !== undefined ? Number(meta.engineerCementRate) : undefined,
+      engineerRodKg: meta.engineerRodKg !== undefined ? Number(meta.engineerRodKg) : undefined,
+      engineerCementBags: meta.engineerCementBags !== undefined ? Number(meta.engineerCementBags) : undefined,
+      engineerRodCommission: meta.engineerRodCommission !== undefined ? Number(meta.engineerRodCommission) : undefined,
+      engineerCementCommission: meta.engineerCementCommission !== undefined ? Number(meta.engineerCementCommission) : undefined,
+      engineerTotalCommission: meta.engineerTotalCommission !== undefined ? Number(meta.engineerTotalCommission) : undefined
+    };
+  };
+
+  const loadDropdownResources = async () => {
     try {
-      setLoading(true);
-      const sales = await api.transactions.list({ transaction_type: 'sale' });
-      const mappedInvoices: Invoice[] = sales
-        .filter(s => {
-          let meta: any = {};
-          if (s.notes && typeof s.notes === 'string' && s.notes.trim().startsWith('{')) {
-            try {
-              meta = JSON.parse(s.notes.split('\n')[0]);
-            } catch {}
-          }
-          // Do not list unconverted sales orders in invoices list until chalan is made
-          if (meta.isOrder === true && !meta.invoiced) {
-            return false;
-          }
-          return true;
-        })
-        .map(s => {
-          let meta: any = {};
-          let cleanNote = s.notes || '';
-          if (s.notes) {
-            try {
-              if (s.notes.trim().startsWith('{')) {
-                const idx = s.notes.indexOf('\n');
-                const jsonStr = idx !== -1 ? s.notes.substring(0, idx) : s.notes;
-                meta = JSON.parse(jsonStr);
-                cleanNote = meta.userNote !== undefined ? meta.userNote : (idx !== -1 ? s.notes.substring(idx + 1) : '');
-              }
-            } catch {
-              meta = {};
-            }
-          }
+      const [prodList, partyList, engineerList, bankList] = await Promise.all([
+        api.inventory.list().catch(() => []),
+        api.parties.list({ party_type: 'customer', light: true }).catch(() => []),
+        api.parties.list({ party_type: 'engineer', light: true }).catch(() => []),
+        api.banks.list().catch(() => []),
+      ]);
 
-        return {
-          id: String(s.id),
-          orderId: s.invoice_no,
-          customerName: s.party_name || 'গ্রাহক',
-          customerPhone: s.party_phone || '',
-          customerId: String(s.party || ''),
-          engineerId: meta.engineerId || meta.engineer_id || '',
-          engineerName: meta.engineerName || meta.engineer_name || '',
-          engineerPhone: meta.engineerPhone || meta.engineer_phone || '',
-          items: (s.items || []).map(i => ({
-            id: String(i.product || ''),
-            name: formatProductName(i.product_name),
-            price: i.price,
-            quantity: i.quantity,
-            unit: i.unit || 'পিস',
-            total: i.total
-          })),
-          subtotal: Number(s.subtotal || 0),
-          discount: Number(s.discount || meta.discountFlat || 0),
-          vatTax: Number(s.tax || 0),
-          shippingCost: Number(meta.transportCost || meta.shippingCost || 0),
-          laborCost: Number(meta.laborCost || 0),
-          totalAmount: Number(s.total_amount || 0),
-          paidAmount: Number(s.paid_amount || 0),
-          dueAmount: Number(s.due_amount || 0),
-          paymentStatus: s.due_amount <= 0 ? 'পরিশোধিত' : (s.paid_amount || 0) > 0 ? 'আংশিক' : 'বাকি',
-          stage: s.status === 'pending' || s.status === 'draft' ? 'pending' : 'approved',
-          status: s.status || 'pending',
-          createdAt: s.created_at,
-          customerSiteId: s.customer_site ? String(s.customer_site) : (meta.customerSiteId ? String(meta.customerSiteId) : ''),
-          siteName: s.site_name || meta.siteName || meta.site_name || '',
-          siteAddress: s.site_address || meta.siteAddress || meta.site_address || meta.deliveryAddress || '',
-          siteContact: s.site_contact || meta.siteContact || meta.site_contact || '',
-          vehicleNo: meta.vehicleNo || '',
-          driverName: meta.driverName || '',
-          driverPhone: meta.driverPhone || '',
-          deliveryAddress: meta.deliveryAddress || '',
-          note: cleanNote,
-          paymentMethod: s.payment_method || 'cash',
-          paymentMethodName: meta.paymentMethodName || s.payment_method || 'cash',
-          bankName: meta.bankName || s.cheque_bank || '',
-          accountNo: meta.accountNo || '',
-          transactionRef: meta.transactionRef || '',
-          receiverShopBank: meta.receiverShopBank || meta.selectedShopBank || '',
-          senderBankName: meta.senderBankName || '',
-          senderAccountNo: meta.senderAccountNo || '',
-          senderTxnRef: meta.senderTxnRef || '',
-          chequeNo: meta.chequeNo || s.cheque_number || '',
-          chequeDate: meta.chequeDate || (s.cheque_due_date ? String(s.cheque_due_date) : ''),
-          cashPaidAmount: Number(meta.cashPaidAmount || 0),
-          chequePaidAmount: Number(meta.chequePaidAmount || 0),
-          chargeCalcMode: meta.chargeCalcMode,
-          rodLaborRate: meta.rodLaborRate !== undefined ? Number(meta.rodLaborRate) : undefined,
-          rodShippingRate: meta.rodShippingRate !== undefined ? Number(meta.rodShippingRate) : undefined,
-          rodLaborCost: meta.rodLaborCost !== undefined ? Number(meta.rodLaborCost) : undefined,
-          rodShippingCost: meta.rodShippingCost !== undefined ? Number(meta.rodShippingCost) : undefined,
-          rodRingTotalKg: meta.rodRingTotalKg !== undefined ? Number(meta.rodRingTotalKg) : undefined,
-          rodLoadingToCustomerLedger: meta.rodLoadingToCustomerLedger !== undefined ? Boolean(meta.rodLoadingToCustomerLedger) : undefined,
-          rodUnloadingRate: meta.rodUnloadingRate !== undefined ? Number(meta.rodUnloadingRate) : undefined,
-          rodUnloadingCost: meta.rodUnloadingCost !== undefined ? Number(meta.rodUnloadingCost) : undefined,
-          rodUnloadingToCustomerLedger: meta.rodUnloadingToCustomerLedger !== undefined ? Boolean(meta.rodUnloadingToCustomerLedger) : undefined,
-          cementLaborRate: meta.cementLaborRate !== undefined ? Number(meta.cementLaborRate) : undefined,
-          cementShippingRate: meta.cementShippingRate !== undefined ? Number(meta.cementShippingRate) : undefined,
-          cementLaborCost: meta.cementLaborCost !== undefined ? Number(meta.cementLaborCost) : undefined,
-          cementShippingCost: meta.cementShippingCost !== undefined ? Number(meta.cementShippingCost) : undefined,
-          cementTotalBags: meta.cementTotalBags !== undefined ? Number(meta.cementTotalBags) : undefined,
-          cementLoadingToCustomerLedger: meta.cementLoadingToCustomerLedger !== undefined ? Boolean(meta.cementLoadingToCustomerLedger) : undefined,
-          cementUnloadingRate: meta.cementUnloadingRate !== undefined ? Number(meta.cementUnloadingRate) : undefined,
-          cementUnloadingCost: meta.cementUnloadingCost !== undefined ? Number(meta.cementUnloadingCost) : undefined,
-          cementUnloadingToCustomerLedger: meta.cementUnloadingToCustomerLedger !== undefined ? Boolean(meta.cementUnloadingToCustomerLedger) : undefined,
-          shippingCostToCustomerLedger: meta.shippingCostToCustomerLedger !== undefined ? Boolean(meta.shippingCostToCustomerLedger) : (meta.shippingToCustomerLedger !== undefined ? Boolean(meta.shippingToCustomerLedger) : undefined),
-          engineerRodRate: meta.engineerRodRate !== undefined ? Number(meta.engineerRodRate) : undefined,
-          engineerCementRate: meta.engineerCementRate !== undefined ? Number(meta.engineerCementRate) : undefined,
-          engineerRodKg: meta.engineerRodKg !== undefined ? Number(meta.engineerRodKg) : undefined,
-          engineerCementBags: meta.engineerCementBags !== undefined ? Number(meta.engineerCementBags) : undefined,
-          engineerRodCommission: meta.engineerRodCommission !== undefined ? Number(meta.engineerRodCommission) : undefined,
-          engineerCementCommission: meta.engineerCementCommission !== undefined ? Number(meta.engineerCementCommission) : undefined,
-          engineerTotalCommission: meta.engineerTotalCommission !== undefined ? Number(meta.engineerTotalCommission) : undefined
-        };
-      });
-      setInvoices(mappedInvoices);
-      setAllOrders(mappedInvoices);
-
-      const prodList = await api.inventory.list();
       setProducts(prodList.map(p => ({
         id: String(p.id),
         name: formatProductName(p.name, p.category_name),
@@ -595,7 +599,6 @@ function InvoicesContent() {
         category: p.category_name || 'অন্যান্য'
       })));
 
-      const partyList = await api.parties.list({ party_type: 'customer' });
       setCustomers(partyList.map(p => {
         const d = Number(p.total_due !== undefined ? p.total_due : (p.opening_balance || 0));
         return {
@@ -613,7 +616,6 @@ function InvoicesContent() {
         };
       }));
 
-      const engineerList = await api.parties.list({ party_type: 'engineer' }).catch(() => []);
       setEngineers(engineerList.map(p => {
         let rodCommissionRate = 0;
         let cementCommissionRate = 0;
@@ -637,26 +639,109 @@ function InvoicesContent() {
         };
       }));
 
-      const bankList = await api.banks.list();
       setSavedBanks(bankList.map(b => ({
         id: String(b.id),
         name: b.name || b.bank_name || 'ব্যাংক',
         accNo: b.account_number || ''
       })));
     } catch (err) {
-      console.error('Error loading invoices page data:', err);
+      console.error('Error loading invoice form resources:', err);
+    }
+  };
+
+  const fetchPaginatedInvoices = async () => {
+    try {
+      setLoading(true);
+      const res = await api.transactions.listPaginated({
+        transaction_type: 'sale',
+        invoices_only: true,
+        page: currentPage,
+        page_size: pageSize,
+        q: debouncedInvoiceSearch,
+        customer: filterCustomer,
+        engineer: filterEngineer,
+        start_date: startDate,
+        end_date: endDate,
+        payment_status: filterPaymentStatus,
+        approval_status: filterApprovalStatus,
+        payment_method: filterPaymentMethod,
+        min_bill: minBill,
+        max_bill: maxBill,
+        min_due: minDue,
+        max_due: maxDue,
+        quick_filter: quickFilter,
+      });
+      const mapped = res.results.map(mapSaleRowToInvoice);
+      setInvoices(mapped);
+      setAllOrders(mapped);
+      setInvoiceSummary({
+        totalPages: res.totalPages,
+        filteredCount: res.filteredCount,
+        totalCount: res.totalCount,
+        totalSales: res.totalSales,
+        totalPaid: res.totalPaid,
+        totalDue: res.totalDue,
+      });
+    } catch (err) {
+      console.error('Error loading paginated invoices:', err);
     } finally {
       setLoading(false);
     }
   };
 
+  const loadInvoicesData = async () => {
+    void loadDropdownResources();
+    await fetchPaginatedInvoices();
+  };
+
   useEffect(() => {
-    let ignore = false;
-    (async () => {
-      await loadInvoicesData();
-    })();
-    return () => { ignore = true; };
+    const t = setTimeout(() => {
+      setDebouncedInvoiceSearch((filterInvoiceNo || search).trim());
+    }, 150);
+    return () => clearTimeout(t);
+  }, [filterInvoiceNo, search]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    debouncedInvoiceSearch,
+    filterCustomer,
+    filterEngineer,
+    startDate,
+    endDate,
+    filterPaymentStatus,
+    filterApprovalStatus,
+    filterPaymentMethod,
+    minBill,
+    maxBill,
+    minDue,
+    maxDue,
+    quickFilter,
+  ]);
+
+  useEffect(() => {
+    void loadDropdownResources();
   }, []);
+
+  useEffect(() => {
+    void fetchPaginatedInvoices();
+  }, [
+    currentPage,
+    pageSize,
+    debouncedInvoiceSearch,
+    filterCustomer,
+    filterEngineer,
+    startDate,
+    endDate,
+    filterPaymentStatus,
+    filterApprovalStatus,
+    filterPaymentMethod,
+    minBill,
+    maxBill,
+    minDue,
+    maxDue,
+    quickFilter,
+  ]);
 
   // Handle pre-filling form if arriving from /orders with ?fromOrder={id}
   useEffect(() => {
@@ -1776,101 +1861,16 @@ function InvoicesContent() {
     setSearch('');
   };
 
-  const filtered = invoices.filter(item => {
-    // 1. Invoice No / Search
-    const q = (filterInvoiceNo || search).trim().toLowerCase();
-    if (q) {
-      const idMatch = item.id?.toLowerCase().includes(q);
-      const orderIdMatch = item.orderId?.toLowerCase().includes(q);
-      const custMatch = item.customerName?.toLowerCase().includes(q);
-      const phoneMatch = item.customerPhone?.includes(q);
-      const engMatch = item.engineerName?.toLowerCase().includes(q);
-      if (!idMatch && !orderIdMatch && !custMatch && !phoneMatch && !engMatch) return false;
-    }
-
-    // 2. Customer
-    if (filterCustomer !== 'all') {
-      const matchesCustId = item.customerId && String(item.customerId) === filterCustomer;
-      const matchesCustName = item.customerName === filterCustomer;
-      if (!matchesCustId && !matchesCustName) return false;
-    }
-
-    // 2.1 Engineer
-    if (filterEngineer !== 'all') {
-      const matchesEngId = item.engineerId && String(item.engineerId) === filterEngineer;
-      const matchesEngName = item.engineerName === filterEngineer;
-      if (!matchesEngId && !matchesEngName) return false;
-    }
-
-    // 3. Date Range (Start / End)
-    const itemDate = parseInvoiceDate(item.createdAt);
-    if (startDate && itemDate) {
-      if (itemDate < startOfDay(new Date(startDate))) return false;
-    }
-    if (endDate && itemDate) {
-      if (itemDate > endOfDay(new Date(endDate))) return false;
-    }
-
-    // 4. Payment Status
-    if (filterPaymentStatus !== 'all') {
-      const isPaid = item.dueAmount <= 0 || item.paymentStatus === 'paid' || item.paymentStatus === 'পরিশোধিত';
-      const isPartial = (item.paidAmount || 0) > 0 && item.dueAmount > 0;
-      const isUnpaid = (item.paidAmount || 0) === 0 && item.dueAmount > 0;
-
-      if (filterPaymentStatus === 'paid' && !isPaid) return false;
-      if (filterPaymentStatus === 'partial' && !isPartial) return false;
-      if (filterPaymentStatus === 'unpaid' && !isUnpaid) return false;
-    }
-
-    // 5. Approval Status (Approved vs Pending/Unapproved)
-    if (filterApprovalStatus !== 'all') {
-      const isPending = item.status === 'pending' || item.status === 'draft' || item.status === 'অপেক্ষমান';
-      if (filterApprovalStatus === 'approved' && isPending) return false;
-      if (filterApprovalStatus === 'pending' && !isPending) return false;
-    }
-
-    // 6. Payment Method
-    if (filterPaymentMethod !== 'all') {
-      const method = (item.paymentMethod || 'cash').toLowerCase();
-      if (!method.includes(filterPaymentMethod)) return false;
-    }
-
-    // 7. Min/Max Bill
-    if (minBill !== '' && Number(minBill) > 0 && item.totalAmount < Number(minBill)) return false;
-    if (maxBill !== '' && Number(maxBill) > 0 && item.totalAmount > Number(maxBill)) return false;
-
-    // 8. Min/Max Due
-    if (minDue !== '' && Number(minDue) > 0 && item.dueAmount < Number(minDue)) return false;
-    if (maxDue !== '' && Number(maxDue) > 0 && item.dueAmount > Number(maxDue)) return false;
-
-    // 9. Quick Filter Pills
-    if (quickFilter !== 'all') {
-      if (quickFilter === 'today' && itemDate && !isToday(itemDate)) return false;
-      if (quickFilter === 'yesterday' && itemDate && !isYesterday(itemDate)) return false;
-      if (quickFilter === 'this_week' && itemDate && !isSameWeek(itemDate, new Date())) return false;
-      if (quickFilter === 'this_month' && itemDate && !isSameMonth(itemDate, new Date())) return false;
-
-      const isPaid = item.dueAmount <= 0 || item.paymentStatus === 'paid' || item.paymentStatus === 'পরিশোধিত';
-      const isPartial = (item.paidAmount || 0) > 0 && item.dueAmount > 0;
-      const isUnpaid = (item.paidAmount || 0) === 0 && item.dueAmount > 0;
-
-      if (quickFilter === 'unpaid' && !isUnpaid) return false;
-      if (quickFilter === 'partial' && !isPartial) return false;
-      if (quickFilter === 'paid' && !isPaid) return false;
-    }
-
-    return true;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const filteredCount = invoiceSummary.filteredCount;
+  const totalPages = Math.max(1, invoiceSummary.totalPages);
   const validCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (validCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, filtered.length);
-  const paginatedInvoices = filtered.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + invoices.length, filteredCount);
+  const paginatedInvoices = invoices;
 
-  const totalSales = invoices.reduce((a, o) => a + o.totalAmount, 0);
-  const totalPaid = invoices.reduce((a, o) => a + (o.paidAmount || 0), 0);
-  const totalDue = invoices.reduce((a, o) => a + (o.dueAmount || 0), 0);
+  const totalSales = invoiceSummary.totalSales;
+  const totalPaid = invoiceSummary.totalPaid;
+  const totalDue = invoiceSummary.totalDue;
 
   return (
     <Shell>
@@ -2223,7 +2223,7 @@ function InvoicesContent() {
               <TableBody>
                 {loading ? (
                   <TableRow><TableCell colSpan={10} className="text-center py-20 text-slate-400 font-bengali font-bold text-lg">লোড হচ্ছে...</TableCell></TableRow>
-                ) : filtered.length === 0 ? (
+                ) : filteredCount === 0 ? (
                   <TableRow>
                     <TableCell colSpan={10} className="text-center py-20">
                       <div className="flex flex-col items-center justify-center text-slate-400">
@@ -2322,11 +2322,11 @@ function InvoicesContent() {
           </CardContent>
 
           {/* PAGINATION FOOTER NAVBAR */}
-          {filtered.length > 0 && (
+          {filteredCount > 0 && (
             <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4 font-bengali text-xs font-semibold">
               <div className="text-slate-600 flex items-center gap-2">
                 <span>
-                  মোট <strong className="text-slate-900 font-bold">{toBengaliDigits(filtered.length)}</strong> টি ইনভয়েসের মধ্যে <strong className="text-slate-900 font-bold">{toBengaliDigits(startIndex + 1)}</strong> - <strong className="text-slate-900 font-bold">{toBengaliDigits(endIndex)}</strong> টি দেখানো হচ্ছে
+                  মোট <strong className="text-slate-900 font-bold">{toBengaliDigits(filteredCount)}</strong> টি ইনভয়েসের মধ্যে <strong className="text-slate-900 font-bold">{toBengaliDigits(startIndex + 1)}</strong> - <strong className="text-slate-900 font-bold">{toBengaliDigits(endIndex)}</strong> টি দেখানো হচ্ছে
                 </span>
               </div>
 

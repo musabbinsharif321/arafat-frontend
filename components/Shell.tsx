@@ -540,7 +540,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const loadChequesAndOrders = useCallback(async () => {
     try {
-      const txs = await api.transactions.list();
+      const txs = await api.transactions.list({ for_shell: true });
       const safeTxs = Array.isArray(txs) ? txs : [];
       const chequeItems: ChequeItem[] = safeTxs
         .filter(t => 
@@ -955,28 +955,44 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let lastReloadAt = Date.now();
     const timer = setTimeout(() => {
       void loadChequesAndOrders();
       void loadHawlats();
     }, 0);
 
-    const handleReload = () => {
+    const handleOrderUpdated = () => {
+      lastReloadAt = Date.now();
+      void loadChequesAndOrders();
+      void loadHawlats();
+    };
+
+    const handleFocusReload = () => {
+      if (Date.now() - lastReloadAt < 30000) return;
+      lastReloadAt = Date.now();
+      void loadChequesAndOrders();
+      void loadHawlats();
+    };
+
+    const handleIntervalReload = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      lastReloadAt = Date.now();
       void loadChequesAndOrders();
       void loadHawlats();
     };
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('orderUpdated', handleReload);
-      window.addEventListener('focus', handleReload);
+      window.addEventListener('orderUpdated', handleOrderUpdated);
+      window.addEventListener('focus', handleFocusReload);
     }
 
-    const interval = setInterval(handleReload, 20000);
+    const interval = setInterval(handleIntervalReload, 60000);
 
     return () => {
       clearTimeout(timer);
       if (typeof window !== 'undefined') {
-        window.removeEventListener('orderUpdated', handleReload);
-        window.removeEventListener('focus', handleReload);
+        window.removeEventListener('orderUpdated', handleOrderUpdated);
+        window.removeEventListener('focus', handleFocusReload);
       }
       clearInterval(interval);
     };

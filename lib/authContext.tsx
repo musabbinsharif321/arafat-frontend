@@ -39,18 +39,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Hydrate from localStorage on client side after initial mount and sync with backend
+  // Hydrate instantly from localStorage so UI renders in 0ms, then verify in background
   useEffect(() => {
     const initAuth = async () => {
       try {
         const savedToken = localStorage.getItem(TOKEN_KEY);
         const savedUser = localStorage.getItem(USER_KEY);
         if (savedToken && savedUser) {
-          // Verify with backend before confirming state
+          let cachedUserObj: AuthUserData | null = null;
+          try {
+            cachedUserObj = JSON.parse(savedUser);
+          } catch {
+            cachedUserObj = null;
+          }
+
+          if (cachedUserObj) {
+            setToken(savedToken);
+            setUser(cachedUserObj);
+            setIsInitialized(true);
+          }
+
+          // Verify with backend in background without blocking initial page render
           try {
             const verifyPromise = api.auth.me();
             const timeoutPromise = new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('AUTH_TIMEOUT')), 5000)
+              setTimeout(() => reject(new Error('AUTH_TIMEOUT')), 8000)
             );
 
             const freshUser = await Promise.race([verifyPromise, timeoutPromise]);
@@ -60,20 +73,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
               localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
             }
           } catch (e: any) {
-            // If token invalid, clear state
+            // If token invalid, clear state (route guard effect will redirect to /login)
             if (e?.message?.includes('Invalid token') || e?.message?.includes('401')) {
               setToken(null);
               setUser(null);
               localStorage.removeItem(TOKEN_KEY);
               localStorage.removeItem(USER_KEY);
-            } else {
-              // Network timeout or temporary backend wake-up delay: fallback to cached user
-              setToken(savedToken);
-              try {
-                setUser(JSON.parse(savedUser));
-              } catch {
-                setUser(null);
-              }
+            } else if (!cachedUserObj) {
+              setToken(null);
+              setUser(null);
             }
           }
         } else {

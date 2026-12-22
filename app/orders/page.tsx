@@ -277,34 +277,38 @@ export default function OrdersPage() {
         };
       }));
 
-      const prodList = await api.inventory.list();
-      setProducts(prodList.map(p => ({
-        id: String(p.id),
-        name: formatProductName(p.name, p.category_name),
-        sellPrice: Number(p.sell_price || 0),
-        stock: Number(p.stock || 0),
-        unit: p.unit || 'পিস',
-        category: p.category_name || 'অন্যান্য'
-      })));
+      setLoading(false);
 
-      const partyList = await api.parties.list({ party_type: 'customer' });
-      setCustomers(partyList.map(p => ({
-        id: String(p.id),
-        name: p.name,
-        phone: p.phone,
-        address: p.address || '',
-        businessName: p.business_name || ''
-      })));
+      Promise.all([
+        api.inventory.list().catch(() => []),
+        api.parties.list({ party_type: 'customer', light: true }).catch(() => []),
+        api.banks.list().catch(() => []),
+      ]).then(([prodList, partyList, bankList]) => {
+        setProducts(prodList.map(p => ({
+          id: String(p.id),
+          name: formatProductName(p.name, p.category_name),
+          sellPrice: Number(p.sell_price || 0),
+          stock: Number(p.stock || 0),
+          unit: p.unit || 'পিস',
+          category: p.category_name || 'অন্যান্য'
+        })));
 
-      const bankList = await api.banks.list();
-      setSavedBanks(bankList.map(b => ({
-        id: String(b.id),
-        name: b.name,
-        accNo: b.account_number || ''
-      })));
+        setCustomers(partyList.map(p => ({
+          id: String(p.id),
+          name: p.name,
+          phone: p.phone,
+          address: p.address || '',
+          businessName: p.business_name || ''
+        })));
+
+        setSavedBanks(bankList.map(b => ({
+          id: String(b.id),
+          name: b.name,
+          accNo: b.account_number || ''
+        })));
+      });
     } catch (err) {
       console.error('Error loading orders data:', err);
-    } finally {
       setLoading(false);
     }
   };

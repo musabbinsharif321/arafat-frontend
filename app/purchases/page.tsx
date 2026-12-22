@@ -338,40 +338,44 @@ export default function PurchasesPage() {
         };
       }));
 
-      const partyList = await api.parties.list({ party_type: 'supplier' });
-      setSuppliers(partyList.map(p => ({
-        id: String(p.id),
-        name: p.name,
-        phone: p.phone,
-        address: p.address || '',
-        businessName: p.business_name || '',
-        supplyType: p.supply_type || '',
-        totalDue: Number(p.total_due || 0)
-      })));
+      setLoading(false);
 
-      const prodList = await api.inventory.list();
-      setProducts(prodList.map(p => ({
-        id: String(p.id),
-        name: formatProductName(p.name, p.category_name),
-        category: p.category_name || 'অন্যান্য',
-        brand: p.brand || '',
-        buyPrice: Number(p.purchase_price || 0),
-        sellPrice: Number(p.sell_price || 0),
-        stock: Number(p.stock || 0),
-        unit: p.unit || 'পিস',
-        alertThreshold: Number(p.min_stock || 10)
-      })));
+      Promise.all([
+        api.parties.list({ party_type: 'supplier', light: true }).catch(() => []),
+        api.inventory.list().catch(() => []),
+        api.banks.list().catch(() => []),
+      ]).then(([partyList, prodList, bankList]) => {
+        setSuppliers(partyList.map(p => ({
+          id: String(p.id),
+          name: p.name,
+          phone: p.phone,
+          address: p.address || '',
+          businessName: p.business_name || '',
+          supplyType: p.supply_type || '',
+          totalDue: Number(p.total_due || 0)
+        })));
 
-      const bankList = await api.banks.list();
-      setSavedBanks(bankList.map(b => ({
-        id: String(b.id),
-        name: b.name || b.bank_name || 'ব্যাংক',
-        accNo: b.account_number || '',
-        balance: Number(b.balance || 0)
-      })));
+        setProducts(prodList.map(p => ({
+          id: String(p.id),
+          name: formatProductName(p.name, p.category_name),
+          category: p.category_name || 'অন্যান্য',
+          brand: p.brand || '',
+          buyPrice: Number(p.purchase_price || 0),
+          sellPrice: Number(p.sell_price || 0),
+          stock: Number(p.stock || 0),
+          unit: p.unit || 'পিস',
+          alertThreshold: Number(p.min_stock || 10)
+        })));
+
+        setSavedBanks(bankList.map(b => ({
+          id: String(b.id),
+          name: b.name || b.bank_name || 'ব্যাংক',
+          accNo: b.account_number || '',
+          balance: Number(b.balance || 0)
+        })));
+      });
     } catch (err) {
       console.error('Error loading purchases page:', err);
-    } finally {
       setLoading(false);
     }
   };

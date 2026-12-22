@@ -260,11 +260,11 @@ export default function Dashboard() {
   const [productPriceSearch, setProductPriceSearch] = useState('');
 
   const fetchDashboardData = useCallback(() => {
+    // 1. Fire live stats & inventory immediately so main dashboard cards render in ~40-60ms without waiting for transactions
     Promise.all([
       api.dashboard.getStats(),
-      api.inventory.list(),
-      api.transactions.list()
-    ]).then(([statsData, prodList, txList]) => {
+      api.inventory.list()
+    ]).then(([statsData, prodList]) => {
       setStats(statsData);
       const safeProdList = Array.isArray(prodList) ? prodList : [];
       setProducts(safeProdList.map(p => ({
@@ -278,7 +278,14 @@ export default function Dashboard() {
         sellPrice: Number(p.sell_price || 0),
         purchasePrice: Number(p.purchase_price || (p as any).buy_price || 0)
       })));
+      setLoading(false);
+    }).catch(err => {
+      console.error('Error fetching dashboard stats:', err);
+      setLoading(false);
+    });
 
+    // 2. Simultaneously fetch only the live current-month + 7-day window transactions (instead of all historical years)
+    api.transactions.list({ dashboard_window: true }).then((txList) => {
       const safeTxList = Array.isArray(txList) ? txList : [];
       const safeSaleList = safeTxList.filter(t => t.transaction_type === 'sale' || !t.transaction_type);
       const safePurchaseList = safeTxList.filter(t => t.transaction_type === 'purchase');
@@ -321,10 +328,8 @@ export default function Dashboard() {
       })));
 
       setAllTransactions(safeTxList);
-      setLoading(false);
     }).catch(err => {
-      console.error('Error fetching dashboard data:', err);
-      setLoading(false);
+      console.error('Error fetching dashboard window transactions:', err);
     });
   }, []);
 

@@ -286,9 +286,24 @@ export interface AuthLoginResponse {
   message: string;
 }
 
-// Request Helper
+// In-Flight Concurrent Request Deduplication ONLY (NO stale browser data caching - 100% live server data)
+const inflightGetRequests = new Map<string, Promise<any>>();
+
+export function clearApiCache() {
+  inflightGetRequests.clear();
+}
+
+function cloneShallowTop<T>(val: T): T {
+  if (Array.isArray(val)) return [...val] as unknown as T;
+  if (val && typeof val === 'object') return { ...(val as any) };
+  return val;
+}
+
+// Request Helper (Always fetches 100% real live server data)
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${API_BASE_URL}${cleanEndpoint}`;
+  const method = (options.method || 'GET').toUpperCase();
   
   const token = typeof window !== 'undefined' ? localStorage.getItem('dokan_auth_token') : null;
   const authHeaders: Record<string, string> = {};
@@ -303,56 +318,83 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     ...(options.headers || {}),
   };
 
-  try {
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    });
+  const isDeduplicableGet =
+    typeof window !== 'undefined' &&
+    method === 'GET' &&
+    !cleanEndpoint.startsWith('/auth/');
+  const inflightKey = `${token || 'anon'}::${cleanEndpoint}`;
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      let errorJson: any = null;
-      try {
-        errorJson = JSON.parse(errorText);
-      } catch (e) {}
+  const performFetch = async (): Promise<T> => {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers,
+        cache: 'no-store',
+      });
 
-      if (response.status === 401 && (errorJson?.detail === 'Invalid token.' || errorText.includes('Invalid token') || response.status === 401)) {
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('dokan_auth_token');
-          localStorage.removeItem('dokan_auth_user');
-          window.dispatchEvent(new Event('dokan:unauthorized'));
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorJson: any = null;
+        try {
+          errorJson = JSON.parse(errorText);
+        } catch (e) {}
+
+        if (response.status === 401 && (errorJson?.detail === 'Invalid token.' || errorText.includes('Invalid token') || response.status === 401)) {
+          if (typeof window !== 'undefined') {
+            clearApiCache();
+            localStorage.removeItem('dokan_auth_token');
+            localStorage.removeItem('dokan_auth_user');
+            window.dispatchEvent(new Event('dokan:unauthorized'));
+          }
         }
-      }
 
-      if (errorJson) {
-        if (errorJson.detail) throw new Error(errorJson.detail);
-        if (errorJson.error) throw new Error(errorJson.error);
-        if (typeof errorJson === 'object' && !Array.isArray(errorJson)) {
-          for (const key of Object.keys(errorJson)) {
-            const val = errorJson[key];
-            if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
-              throw new Error(val[0]);
-            } else if (typeof val === 'string') {
-              throw new Error(val);
+        if (errorJson) {
+          if (errorJson.detail) throw new Error(errorJson.detail);
+          if (errorJson.error) throw new Error(errorJson.error);
+          if (typeof errorJson === 'object' && !Array.isArray(errorJson)) {
+            for (const key of Object.keys(errorJson)) {
+              const val = errorJson[key];
+              if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+                throw new Error(val[0]);
+              } else if (typeof val === 'string') {
+                throw new Error(val);
+              }
             }
           }
         }
+
+        throw new Error(`API Error [${response.status} ${response.statusText}]: ${errorText}`);
       }
 
-      throw new Error(`API Error [${response.status} ${response.statusText}]: ${errorText}`);
+      if (response.status === 204) {
+        return {} as T;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message.includes('fetch')) {
+        throw new Error(`Django ব্যাকএন্ড সার্ভারের সাথে সংযোগ করা যায়নি (${API_BASE_URL})। অনুগ্রহ করে ব্যাকএন্ড সার্ভার চালু রাখুন: python backend/manage.py runserver 8000`);
+      }
+      throw err;
+    }
+  };
+
+  if (isDeduplicableGet) {
+    const existingInflight = inflightGetRequests.get(inflightKey);
+    if (existingInflight) {
+      const shared = await existingInflight;
+      return cloneShallowTop<T>(shared);
     }
 
-    if (response.status === 204) {
-      return {} as T;
-    }
-
-    return response.json();
-  } catch (err: any) {
-    if (err.name === 'TypeError' && err.message.includes('fetch')) {
-      throw new Error(`Django ব্যাকএন্ড সার্ভারের সাথে সংযোগ করা যায়নি (${API_BASE_URL})। অনুগ্রহ করে ব্যাকএন্ড সার্ভার চালু রাখুন: python backend/manage.py runserver 8000`);
-    }
-    throw err;
+    const fetchPromise = performFetch().finally(() => {
+      inflightGetRequests.delete(inflightKey);
+    });
+    inflightGetRequests.set(inflightKey, fetchPromise);
+    const fresh = await fetchPromise;
+    return cloneShallowTop<T>(fresh);
   }
+
+  return performFetch();
 }
 
 // Export Centralized API Methods
@@ -386,11 +428,12 @@ export const api = {
 
   // Parties (Customers, Suppliers & Engineers)
   parties: {
-    list: async (params?: { party_type?: 'customer' | 'supplier' | 'engineer' | 'both'; search?: string }): Promise<PartyData[]> => {
+    list: async (params?: { party_type?: 'customer' | 'supplier' | 'engineer' | 'both'; search?: string; light?: boolean }): Promise<PartyData[]> => {
       try {
         const query = new URLSearchParams();
         if (params?.party_type) query.append('party_type', params.party_type);
         if (params?.search) query.append('search', params.search);
+        if (params?.light) query.append('light', 'true');
         const queryStr = query.toString() ? `?${query.toString()}` : '';
         const res: any = await request<PartyData[]>(`/parties/${queryStr}`);
         const arr = Array.isArray(res) ? res : (res?.results || []);
@@ -409,6 +452,63 @@ export const api = {
         console.error('parties.list error:', e);
         return [];
       }
+    },
+    listPaginated: async (params: {
+      party_type?: 'customer' | 'supplier' | 'engineer' | 'both';
+      page?: number;
+      page_size?: number;
+      q?: string;
+      filter_type?: string;
+      filter_due?: string;
+      start_date?: string;
+      end_date?: string;
+      min_due?: string;
+      max_due?: string;
+      division?: string;
+    }): Promise<{
+      results: PartyData[];
+      page: number;
+      pageSize: number;
+      totalPages: number;
+      filteredCount: number;
+      totalCount: number;
+      totalDue: number;
+      totalAdvance: number;
+    }> => {
+      const query = new URLSearchParams({ paginated: 'true' });
+      if (params.party_type) query.set('party_type', params.party_type);
+      if (params.page) query.set('page', String(params.page));
+      if (params.page_size) query.set('page_size', String(params.page_size));
+      if (params.q) query.set('q', params.q);
+      if (params.filter_type && params.filter_type !== 'সব') query.set('filter_type', params.filter_type);
+      if (params.filter_due && params.filter_due !== 'সব') query.set('filter_due', params.filter_due);
+      if (params.start_date) query.set('start_date', params.start_date);
+      if (params.end_date) query.set('end_date', params.end_date);
+      if (params.min_due) query.set('min_due', params.min_due);
+      if (params.max_due) query.set('max_due', params.max_due);
+      if (params.division && params.division !== 'সব') query.set('division', params.division);
+      const res: any = await request<any>(`/parties/?${query.toString()}`);
+      const arr = Array.isArray(res?.results) ? res.results : [];
+      return {
+        results: arr.map((p: any) => ({
+          ...p,
+          opening_balance: Number(p.opening_balance || 0),
+          credit_limit: Number(p.credit_limit || 0),
+          credit_days: Number(p.credit_days || 30),
+          discount_percent: Number(p.discount_percent || 0),
+          total_due: Number(p.total_due || 0),
+          advance_balance: Number(p.advance_balance || 0),
+          total_purchases: Number(p.total_purchases || 0),
+          total_sales: Number(p.total_sales || 0),
+        })),
+        page: Number(res?.page || 1),
+        pageSize: Number(res?.pageSize || params.page_size || 10),
+        totalPages: Number(res?.totalPages || 1),
+        filteredCount: Number(res?.filteredCount || 0),
+        totalCount: Number(res?.totalCount || 0),
+        totalDue: Number(res?.totalDue || 0),
+        totalAdvance: Number(res?.totalAdvance || 0),
+      };
     },
     get: async (id: string | number): Promise<PartyData> => {
       const p: any = await request<PartyData>(`/parties/${id}/`);
@@ -561,7 +661,83 @@ export const api = {
 
   // Transactions (Sales, Purchases, Returns, Invoices)
   transactions: {
-    list: async (params?: { transaction_type?: string; party?: number; cheque_status?: string; search?: string; include_historical?: boolean | string }): Promise<TransactionData[]> => {
+    listPaginated: async (params: {
+      transaction_type?: string;
+      invoices_only?: boolean;
+      page?: number;
+      page_size?: number;
+      q?: string;
+      customer?: string;
+      engineer?: string;
+      start_date?: string;
+      end_date?: string;
+      payment_status?: string;
+      approval_status?: string;
+      payment_method?: string;
+      min_bill?: string;
+      max_bill?: string;
+      min_due?: string;
+      max_due?: string;
+      quick_filter?: string;
+    }): Promise<{
+      results: TransactionData[];
+      page: number;
+      pageSize: number;
+      totalPages: number;
+      filteredCount: number;
+      totalCount: number;
+      totalSales: number;
+      totalPaid: number;
+      totalDue: number;
+    }> => {
+      const query = new URLSearchParams({ paginated: 'true' });
+      if (params.transaction_type) query.set('transaction_type', params.transaction_type);
+      if (params.invoices_only) query.set('invoices_only', 'true');
+      if (params.page) query.set('page', String(params.page));
+      if (params.page_size) query.set('page_size', String(params.page_size));
+      if (params.q) query.set('q', params.q);
+      if (params.customer && params.customer !== 'all') query.set('customer', params.customer);
+      if (params.engineer && params.engineer !== 'all') query.set('engineer', params.engineer);
+      if (params.start_date) query.set('start_date', params.start_date);
+      if (params.end_date) query.set('end_date', params.end_date);
+      if (params.payment_status && params.payment_status !== 'all') query.set('payment_status', params.payment_status);
+      if (params.approval_status && params.approval_status !== 'all') query.set('approval_status', params.approval_status);
+      if (params.payment_method && params.payment_method !== 'all') query.set('payment_method', params.payment_method);
+      if (params.min_bill) query.set('min_bill', params.min_bill);
+      if (params.max_bill) query.set('max_bill', params.max_bill);
+      if (params.min_due) query.set('min_due', params.min_due);
+      if (params.max_due) query.set('max_due', params.max_due);
+      if (params.quick_filter && params.quick_filter !== 'all') query.set('quick_filter', params.quick_filter);
+
+      const res: any = await request<any>(`/transactions/?${query.toString()}`);
+      const arr = Array.isArray(res?.results) ? res.results : [];
+      return {
+        results: arr.map((t: any) => ({
+          ...t,
+          subtotal: Number(t.subtotal || 0),
+          discount: Number(t.discount || 0),
+          tax: Number(t.tax || 0),
+          total_amount: Number(t.total_amount || 0),
+          paid_amount: Number(t.paid_amount || 0),
+          due_amount: Number(t.due_amount || 0),
+          items: (t.items || []).map((i: any) => ({
+            ...i,
+            quantity: Number(i.quantity || 0),
+            price: Number(i.price || 0),
+            total: Number(i.total || 0),
+          }))
+        })),
+        page: Number(res?.page || 1),
+        pageSize: Number(res?.pageSize || params.page_size || 10),
+        totalPages: Number(res?.totalPages || 1),
+        filteredCount: Number(res?.filteredCount || 0),
+        totalCount: Number(res?.totalCount || 0),
+        totalSales: Number(res?.totalSales || 0),
+        totalPaid: Number(res?.totalPaid || 0),
+        totalDue: Number(res?.totalDue || 0),
+      };
+    },
+    list: async (params?: { transaction_type?: string; party?: number; cheque_status?: string; search?: string; include_historical?: boolean | string; dashboard_window?: boolean; for_shell?: boolean }): Promise<TransactionData[]> => {
       try {
         const query = new URLSearchParams();
         if (params?.transaction_type) query.append('transaction_type', params.transaction_type);
@@ -569,6 +745,8 @@ export const api = {
         if (params?.cheque_status) query.append('cheque_status', params.cheque_status);
         if (params?.search) query.append('search', params.search);
         if (params?.include_historical !== undefined) query.append('include_historical', String(params.include_historical));
+        if (params?.dashboard_window) query.append('dashboard_window', 'true');
+        if (params?.for_shell) query.append('for_shell', 'true');
         const queryStr = query.toString() ? `?${query.toString()}` : '';
         const res: any = await request<TransactionData[]>(`/transactions/${queryStr}`);
         const arr = Array.isArray(res) ? res : (res?.results || []);

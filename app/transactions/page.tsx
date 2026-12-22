@@ -288,19 +288,17 @@ function TransactionsContent() {
   const loadAllTransactionsData = useCallback(async () => {
     try {
       setLoading(true);
-      const [txList, partyList, bankList, orderList, purchaseList] = await Promise.all([
+      const [txList, partyList, bankList] = await Promise.all([
         api.transactions.list().catch(() => []),
         api.parties.list().catch(() => []),
-        api.banks.list().catch(() => []),
-        api.transactions.list({ transaction_type: 'sale' }).catch(() => []),
-        api.transactions.list({ transaction_type: 'purchase' }).catch(() => [])
+        api.banks.list().catch(() => [])
       ]);
 
       const safeTxList = Array.isArray(txList) ? txList : [];
       const safePartyList = Array.isArray(partyList) ? partyList : [];
       const safeBankList = Array.isArray(bankList) ? bankList : [];
-      const safeOrderList = Array.isArray(orderList) ? orderList : [];
-      const safePurchaseList = Array.isArray(purchaseList) ? purchaseList : [];
+      const safeOrderList = safeTxList.filter((t: any) => t.transaction_type === 'sale');
+      const safePurchaseList = safeTxList.filter((t: any) => t.transaction_type === 'purchase');
 
       setBanks(safeBankList.map((b: any) => ({
         id: String(b.id),

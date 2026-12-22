@@ -137,6 +137,20 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
   const [filterDivision, setFilterDivision] = useState('সব');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [partySummary, setPartySummary] = useState<{
+    totalPages: number;
+    filteredCount: number;
+    totalCount: number;
+    totalDue: number;
+    totalAdvance: number;
+  }>({
+    totalPages: 1,
+    filteredCount: 0,
+    totalCount: 0,
+    totalDue: 0,
+    totalAdvance: 0,
+  });
   const [prevFilterKey, setPrevFilterKey] = useState<string>('');
   const [userViewMode, setUserViewMode] = useState<'card' | 'table' | null>(null);
   const viewMode = userViewMode ?? (isEngineer ? 'card' : 'table');
@@ -271,121 +285,108 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     setIsAddOpen(true);
   }, [isCustomer, isEngineer]);
 
+  const mapRawPartyToUi = useCallback((p: any): Party => {
+    let rodCommissionRate = 0;
+    let cementCommissionRate = 0;
+    let cleanNote = p.note || '';
+    if (p.note && typeof p.note === 'string' && p.note.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(p.note.split('\n')[0]);
+        rodCommissionRate = Number(parsed.rodCommissionRate || 0);
+        cementCommissionRate = Number(parsed.cementCommissionRate || 0);
+        cleanNote = parsed.userNote !== undefined ? parsed.userNote : (p.note.includes('\n') ? p.note.substring(p.note.indexOf('\n') + 1) : '');
+      } catch {}
+    }
+
+    const dueAmount = Number(p.total_due !== undefined && p.total_due !== null ? p.total_due : 0);
+    const advanceAmount = Number(p.advance_balance || 0);
+
+    return {
+      id: String(p.id),
+      name: p.name,
+      businessName: p.business_name || '',
+      customerType: p.customer_type || '',
+      supplyType: p.supply_type || '',
+      phone: p.phone,
+      altPhone: p.alt_phone || '',
+      email: p.email || '',
+      country: p.country || 'বাংলাদেশ',
+      division: p.division || 'ঢাকা',
+      district: p.district || 'গোপালগঞ্জ',
+      thana: p.thana || '',
+      address: p.address || '',
+      postcode: p.postcode || '',
+      idType: p.id_type || 'NID',
+      nid: p.nid || '',
+      tinNumber: p.tin_number || '',
+      openingBalance: Number(p.opening_balance || 0),
+      creditLimit: Number(p.credit_limit || 0),
+      creditDays: p.credit_days || 30,
+      discountPercent: Number(p.discount_percent || 0),
+      rodCommissionRate,
+      cementCommissionRate,
+      joinedDate: p.joined_date || '',
+      note: cleanNote,
+      photoUrl: p.photo_url || '',
+      totalDue: dueAmount,
+      advanceBalance: advanceAmount,
+      totalPurchase: Number(p.total_purchases || 0)
+    };
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 150);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const fetchParties = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await api.parties.list({ party_type: type });
-      const safeData = Array.isArray(data) ? data : [];
-      let transactions: any[] = [];
-      if (isEngineer) {
-        try {
-          transactions = await api.transactions.list();
-        } catch {}
-      }
-
-      const partyList: Party[] = safeData.map((p) => {
-        let rodCommissionRate = 0;
-        let cementCommissionRate = 0;
-        let cleanNote = p.note || '';
-        if (p.note && typeof p.note === 'string' && p.note.trim().startsWith('{')) {
-          try {
-            const parsed = JSON.parse(p.note.split('\n')[0]);
-            rodCommissionRate = Number(parsed.rodCommissionRate || 0);
-            cementCommissionRate = Number(parsed.cementCommissionRate || 0);
-            cleanNote = parsed.userNote !== undefined ? parsed.userNote : (p.note.includes('\n') ? p.note.substring(p.note.indexOf('\n') + 1) : '');
-          } catch {}
-        }
-
-        let calculatedDue = Number(p.total_due || 0);
-        let dueAmount = 0;
-        let advanceAmount = 0;
-
-        if (isEngineer) {
-          // Engineer commission calculation matching PartyProfilePage
-          const engineerSales = transactions.filter(s => {
-            if (s.transaction_type !== 'sale' && s.transaction_type) return false;
-            if (s.status === 'pending' || s.status === 'draft' || s.status === 'cancelled' || s.status === 'rejected') return false;
-            let meta: any = {};
-            if (s.notes && typeof s.notes === 'string' && s.notes.trim().startsWith('{')) {
-              try { meta = JSON.parse(s.notes.split('\n')[0]); } catch {}
-            }
-            const matchId = String(meta.engineerId) === String(p.id) || String((s as any).engineer_id) === String(p.id);
-            const matchName = meta.engineerName && p.name && meta.engineerName.trim().toLowerCase() === p.name.trim().toLowerCase();
-            const isDirect = String(s.party) === String(p.id);
-            return matchId || matchName || isDirect;
-          });
-
-          const totalCommission = engineerSales.reduce((sum, s) => {
-            let meta: any = {};
-            if (s.notes && typeof s.notes === 'string' && s.notes.trim().startsWith('{')) {
-              try { meta = JSON.parse(s.notes.split('\n')[0]); } catch {}
-            }
-            const comm = Number(meta.engineerTotalCommission || (s as any).engineerTotalCommission || 0);
-            const rodKg = Number(meta.engineerRodKg || (s as any).engineerRodKg || 0);
-            const rRate = Number(meta.engineerRodRate || (s as any).engineerRodRate || 0);
-            const cemBags = Number(meta.engineerCementBags || (s as any).engineerCementBags || 0);
-            const cRate = Number(meta.engineerCementRate || (s as any).engineerCementRate || 0);
-            const eff = comm > 0 ? comm : (rodKg * rRate + cemBags * cRate);
-            return sum + eff;
-          }, 0);
-
-          const engineerPayments = transactions.filter(t => 
-            String(t.party) === String(p.id) && 
-            (t.transaction_type === 'payment_out' || t.transaction_type === 'payment_in' || t.transaction_type === 'payment' || t.transaction_type === 'expense')
-          );
-          const totalPaid = engineerPayments.reduce((sum, t) => sum + Number(t.paid_amount || t.total_amount || 0), 0);
-
-          calculatedDue = Math.max(0, Number(p.opening_balance || 0) + totalCommission - totalPaid);
-          dueAmount = calculatedDue;
-        } else if (isCustomer) {
-          dueAmount = Number(p.total_due !== undefined && p.total_due !== null ? p.total_due : 0);
-          advanceAmount = Number(p.advance_balance || 0);
-        } else {
-          dueAmount = Number(p.total_due || 0);
-          advanceAmount = Number(p.advance_balance || 0);
-        }
-
-        return {
-          id: String(p.id),
-          name: p.name,
-          businessName: p.business_name || '',
-          customerType: p.customer_type || '',
-          supplyType: p.supply_type || '',
-          phone: p.phone,
-          altPhone: p.alt_phone || '',
-          email: p.email || '',
-          country: p.country || 'বাংলাদেশ',
-          division: p.division || 'ঢাকা',
-          district: p.district || 'গোপালগঞ্জ',
-          thana: p.thana || '',
-          address: p.address || '',
-          postcode: p.postcode || '',
-          idType: p.id_type || 'NID',
-          nid: p.nid || '',
-          tinNumber: p.tin_number || '',
-          openingBalance: Number(p.opening_balance || 0),
-          creditLimit: Number(p.credit_limit || 0),
-          creditDays: p.credit_days || 30,
-          discountPercent: Number(p.discount_percent || 0),
-          rodCommissionRate,
-          cementCommissionRate,
-          joinedDate: p.joined_date || '',
-          note: cleanNote,
-          photoUrl: p.photo_url || '',
-          totalDue: dueAmount,
-          advanceBalance: advanceAmount,
-          totalPurchase: Number(p.total_purchases || 0)
-        };
+      const res = await api.parties.listPaginated({
+        party_type: type,
+        page: currentPage,
+        page_size: pageSize,
+        q: debouncedSearch,
+        filter_type: filterType,
+        filter_due: filterDue,
+        start_date: startDate,
+        end_date: endDate,
+        min_due: minDue,
+        max_due: maxDue,
+        division: filterDivision,
       });
+      const partyList: Party[] = (res.results || []).map(mapRawPartyToUi);
       setParties(partyList);
+      setPartySummary({
+        totalPages: res.totalPages,
+        filteredCount: res.filteredCount,
+        totalCount: res.totalCount,
+        totalDue: res.totalDue,
+        totalAdvance: res.totalAdvance,
+      });
       return partyList;
     } catch (err) {
-      console.error('Error fetching parties:', err);
+      console.error('Error fetching paginated parties:', err);
       return [];
     } finally {
       setLoading(false);
     }
-  }, [type, isEngineer, isCustomer]);
+  }, [
+    type,
+    currentPage,
+    pageSize,
+    debouncedSearch,
+    filterType,
+    filterDue,
+    startDate,
+    endDate,
+    minDue,
+    maxDue,
+    filterDivision,
+    mapRawPartyToUi,
+  ]);
 
   const resetForm = useCallback(() => {
     setEditing(null);
@@ -424,24 +425,30 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
   }, [resetForm]);
 
   useEffect(() => {
+    void fetchParties();
+  }, [fetchParties]);
+
+  useEffect(() => {
     let ignore = false;
-    async function loadData() {
-      const partyList = await fetchParties();
-      if (ignore) return;
-      if (editIdParam && partyList && partyList.length > 0) {
-        const target = partyList.find((p) => String(p.id) === String(editIdParam));
-        if (target) {
-          openEdit(target);
-          router.replace(isEngineer ? '/engineers' : isCustomer ? '/customers' : '/suppliers');
+    async function handleUrlActions() {
+      if (editIdParam) {
+        try {
+          const rawP = await api.parties.get(editIdParam);
+          if (!ignore && rawP) {
+            openEdit(mapRawPartyToUi(rawP));
+            router.replace(isEngineer ? '/engineers' : isCustomer ? '/customers' : '/suppliers');
+          }
+        } catch (err) {
+          console.error('Error loading party for edit:', err);
         }
       } else if (actionParam === 'add' || actionParam === 'new') {
         handleOpenAdd();
         router.replace(isEngineer ? '/engineers' : isCustomer ? '/customers' : '/suppliers');
       }
     }
-    loadData();
+    void handleUrlActions();
     return () => { ignore = true; };
-  }, [fetchParties, editIdParam, actionParam, openEdit, handleOpenAdd, router, isCustomer, isEngineer]);
+  }, [editIdParam, actionParam, openEdit, handleOpenAdd, router, isEngineer, isCustomer, mapRawPartyToUi]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -544,70 +551,23 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     }
   };
 
-  const filtered = parties.filter((p) => {
-    const searchLower = search.toLowerCase().trim();
-    const searchNorm = normalizeForSearch(search);
-    const partyPhoneNorm = normalizeForSearch(p.phone || '');
-    const partyAltPhoneNorm = normalizeForSearch(p.altPhone || '');
-    const partyNameNorm = (p.name || '').toLowerCase();
-    const partyBizNorm = (p.businessName || '').toLowerCase();
-    const partyAddrNorm = (p.address || '').toLowerCase();
-
-    const matchesSearch = !search ||
-      partyNameNorm.includes(searchLower) ||
-      partyBizNorm.includes(searchLower) ||
-      partyAddrNorm.includes(searchLower) ||
-      partyPhoneNorm.includes(searchNorm) ||
-      partyAltPhoneNorm.includes(searchNorm) ||
-      (p.phone && p.phone.includes(search)) ||
-      (p.email && p.email.toLowerCase().includes(searchLower));
-
-    const matchesType =
-      filterType === 'সব' ||
-      (p.customerType || (isCustomer ? 'খুচরা গ্রাহক' : 'রড')) === filterType;
-
-    const matchesDue =
-      filterDue === 'সব'
-        ? true
-        : filterDue === 'বকেয়া আছে'
-        ? (p.totalDue || 0) > 0
-        : (p.totalDue || 0) <= 0;
-
-    let matchesDate = true;
-    if (startDate || endDate) {
-      const partyDate = p.joinedDate || '';
-      if (startDate && partyDate < startDate) matchesDate = false;
-      if (endDate && partyDate > endDate) matchesDate = false;
-    }
-
-    let matchesDueAmount = true;
-    const dueVal = p.totalDue || 0;
-    if (minDue && dueVal < parseFloat(minDue)) matchesDueAmount = false;
-    if (maxDue && dueVal > parseFloat(maxDue)) matchesDueAmount = false;
-
-    let matchesDivision = true;
-    if (filterDivision !== 'সব' && p.division !== filterDivision) {
-      matchesDivision = false;
-    }
-
-    return Boolean(matchesSearch) && matchesType && matchesDue && matchesDate && matchesDueAmount && matchesDivision;
-  });
-
-  const currentFilterKey = `${search}|${filterType}|${filterDue}|${startDate}|${endDate}|${minDue}|${maxDue}|${filterDivision}`;
+  const currentFilterKey = `${debouncedSearch}|${filterType}|${filterDue}|${startDate}|${endDate}|${minDue}|${maxDue}|${filterDivision}`;
 
   if (prevFilterKey !== currentFilterKey) {
     setPrevFilterKey(currentFilterKey);
     setCurrentPage(1);
   }
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const filteredCount = partySummary.filteredCount;
+  const totalPartyCount = partySummary.totalCount;
+  const totalPages = Math.max(1, partySummary.totalPages);
   const validCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (validCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, filtered.length);
-  const paginatedParties = filtered.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + parties.length, filteredCount);
+  const paginatedParties = parties;
 
-  const totalDue = parties.reduce((a, p) => a + (p.totalDue || 0), 0);
-  const totalAdvance = parties.reduce((a, p) => a + (p.advanceBalance || 0), 0);
+  const totalDue = partySummary.totalDue;
+  const totalAdvance = partySummary.totalAdvance;
 
   return (
     <Shell>
@@ -674,7 +634,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
             <div>
               <p className="text-xs font-semibold text-slate-500">{isEngineer ? 'সর্বমোট ইঞ্জিনিয়ার' : isCustomer ? 'সর্বমোট কাস্টমার' : 'সর্বমোট সরবরাহকারী'}</p>
               <p className="text-xl font-black text-slate-900 mt-0.5">
-                {toBnDigits(parties.length)} <span className="text-xs font-medium text-slate-500">জন</span>
+                {toBnDigits(totalPartyCount)} <span className="text-xs font-medium text-slate-500">জন</span>
               </p>
               <p className="text-[10px] text-slate-400 font-medium mt-0.5">{isEngineer ? 'তালিকাভুক্ত ইঞ্জিনিয়ার' : isCustomer ? 'সকল কাস্টমারের সংখ্যা' : 'সকল সরবরাহকারীর সংখ্যা'}</p>
             </div>
@@ -688,7 +648,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
             <div>
               <p className="text-xs font-semibold text-slate-500">{isEngineer ? 'সক্রিয় প্রজেক্ট / সাইট' : isCustomer ? 'সক্রিয় কাস্টমার' : 'সক্রিয় সরবরাহকারী'}</p>
               <p className="text-xl font-black text-slate-900 mt-0.5">
-                {toBnDigits(parties.length)} <span className="text-xs font-medium text-slate-500">{isEngineer ? 'টি' : 'জন'}</span>
+                {toBnDigits(totalPartyCount)} <span className="text-xs font-medium text-slate-500">{isEngineer ? 'টি' : 'জন'}</span>
               </p>
               <p className="text-[10px] text-slate-400 font-medium mt-0.5">{isEngineer ? 'চলমান কনস্ট্রাকশন' : 'লেনদেন করেছেন'}</p>
             </div>
@@ -914,7 +874,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                   </div>
                 ))}
               </div>
-            ) : filtered.length === 0 ? (
+            ) : filteredCount === 0 ? (
               <Card className="bg-white border border-slate-200/80 rounded-xl shadow-xs p-12 text-center">
                 <div className="w-14 h-14 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
                   {isEngineer ? <HardHat className="w-7 h-7" /> : <Users className="w-7 h-7" />}
@@ -1293,7 +1253,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
             {/* Pagination Footer for Card View */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs font-semibold text-slate-500 bg-white border border-slate-200/80 rounded-md p-3 shadow-2xs">
               <div>
-                মোট <strong className="text-slate-900 font-bold">{toBnDigits(filtered.length)}</strong> জন {isEngineer ? 'ইঞ্জিনিয়ারের' : isCustomer ? 'কাস্টমারের' : 'সরবরাহকারীর'} মধ্যে {filtered.length === 0 ? '০' : `${toBnDigits(startIndex + 1)} থেকে ${toBnDigits(endIndex)}`} দেখানো হচ্ছে
+                মোট <strong className="text-slate-900 font-bold">{toBnDigits(filteredCount)}</strong> জন {isEngineer ? 'ইঞ্জিনিয়ারের' : isCustomer ? 'কাস্টমারের' : 'সরবরাহকারীর'} মধ্যে {filteredCount === 0 ? '০' : `${toBnDigits(startIndex + 1)} থেকে ${toBnDigits(endIndex)}`} দেখানো হচ্ছে
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1415,7 +1375,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                         লোড হচ্ছে...
                       </TableCell>
                     </TableRow>
-                  ) : filtered.length === 0 ? (
+                  ) : filteredCount === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center py-12 text-slate-400 font-bold">
                         কোনো তথ্য পাওয়া যায়নি
@@ -1554,7 +1514,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
             {/* Pagination Footer */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs font-semibold text-slate-500">
               <div>
-                মোট <strong className="text-slate-900 font-bold">{toBnDigits(filtered.length)}</strong> জন {isEngineer ? 'ইঞ্জিনিয়ারের' : isCustomer ? 'কাস্টমারের' : 'সরবরাহকারীর'} মধ্যে {filtered.length === 0 ? '০' : `${toBnDigits(startIndex + 1)} থেকে ${toBnDigits(endIndex)}`} দেখানো হচ্ছে
+                মোট <strong className="text-slate-900 font-bold">{toBnDigits(filteredCount)}</strong> জন {isEngineer ? 'ইঞ্জিনিয়ারের' : isCustomer ? 'কাস্টমারের' : 'সরবরাহকারীর'} মধ্যে {filteredCount === 0 ? '০' : `${toBnDigits(startIndex + 1)} থেকে ${toBnDigits(endIndex)}`} দেখানো হচ্ছে
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
