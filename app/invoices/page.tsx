@@ -110,6 +110,7 @@ interface Invoice {
   driverPhone?: string;
   deliveryAddress?: string;
   note?: string;
+  rawMeta?: any;
   paymentMethod?: string;
   paymentMethodName?: string;
   bankName?: string;
@@ -538,6 +539,7 @@ function InvoicesContent() {
       driverPhone: meta.driverPhone || '',
       deliveryAddress: meta.deliveryAddress || '',
       note: cleanNote,
+      rawMeta: meta,
       paymentMethod: s.payment_method || 'cash',
       paymentMethodName: meta.paymentMethodName || s.payment_method || 'cash',
       bankName: meta.bankName || s.cheque_bank || '',
@@ -1295,6 +1297,7 @@ function InvoicesContent() {
   // Open Edit Invoice Overlay
   const handleEditInvoice = (inv: Invoice) => {
     setEditingInvoiceId(inv.id);
+    setEditingInvoiceMeta(inv.rawMeta || null);
     const cust = customers.find(c => c.id === inv.customerId || c.name === inv.customerName);
     if (cust) {
       setSelectedCustomer(cust);
