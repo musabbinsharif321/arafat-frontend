@@ -9,6 +9,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Fingerprint,
   HardHat,
   KeyRound,
   LayoutDashboard,
@@ -27,6 +28,13 @@ import {
 import { toast } from 'sonner';
 import { api, PortalProfile } from '@/lib/api';
 import { useAuth } from '@/lib/authContext';
+import {
+  isBiometricSupported,
+  getBiometricProfileInfo,
+  registerBiometricLogin,
+  clearBiometricProfile,
+  type BiometricProfileInfo,
+} from '@/lib/biometricAuth';
 import type { CustomerTab } from '@/components/portal/CustomerPortalView';
 import { EngineerPortalView, EngineerTab } from '@/components/portal/EngineerPortalView';
 import { buildWhatsAppUrl } from '@/components/portal/portalUtils';
@@ -116,6 +124,63 @@ export default function PortalPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
+
+  // Biometric lock settings
+  const [bioSupported, setBioSupported] = useState(false);
+  const [bioProfile, setBioProfile] = useState<BiometricProfileInfo | null>(null);
+  const [bioModalOpen, setBioModalOpen] = useState(false);
+  const [bioPassword, setBioPassword] = useState('');
+  const [showBioPwd, setShowBioPwd] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    isBiometricSupported().then((supported) => {
+      if (!active) return;
+      setBioSupported(supported);
+      if (supported) {
+        setBioProfile(getBiometricProfileInfo());
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleEnableBiometric = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const loginId = (user?.email || user?.username || activeProfile?.email || '').trim();
+    if (!loginId) {
+      toast.error('লগইন অ্যাকাউন্ট পাওয়া যায়নি।');
+      return;
+    }
+    if (!bioPassword.trim()) {
+      toast.error('আপনার বর্তমান পাসওয়ার্ড দিন।');
+      return;
+    }
+    setBioBusy(true);
+    try {
+      // Verify current password first before saving to device biometric vault
+      await api.auth.login(loginId, bioPassword);
+      await registerBiometricLogin(loginId, bioPassword, activeProfile?.name || user?.full_name || loginId);
+      setBioProfile(getBiometricProfileInfo());
+      setBioPassword('');
+      setBioModalOpen(false);
+      toast.success('বায়োমেট্রিক লক সফলভাবে চালু হয়েছে!');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'বায়োমেট্রিক লক চালু করা যায়নি। সঠিক পাসওয়ার্ড দিন।';
+      toast.error(msg);
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleDisableBiometric = () => {
+    clearBiometricProfile();
+    setBioProfile(null);
+    setBioModalOpen(false);
+    toast.success('এই ডিভাইস থেকে বায়োমেট্রিক লক বন্ধ করা হয়েছে।');
+  };
 
   const handleSelectProfile = (idx: number) => {
     setSelectedIdx(idx);
@@ -376,6 +441,32 @@ export default function PortalPage() {
                         <KeyRound className="w-3.5 h-3.5" />
                       </span>
                       <span>পাসওয়ার্ড পরিবর্তন</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setBioPassword('');
+                        setBioModalOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-[#f5f0e4] text-xs font-bold text-[#0f293a] transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                          <Fingerprint className="w-3.5 h-3.5" />
+                        </span>
+                        <span>বায়োমেট্রিক লক</span>
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          bioProfile
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {bioProfile ? 'সক্রিয়' : 'বন্ধ'}
+                      </span>
                     </button>
 
                     <button
@@ -752,6 +843,122 @@ export default function PortalPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Biometric Lock Settings Modal */}
+      {bioModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setBioModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-[#e6dcc8] shadow-2xl w-full max-w-md p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <Fingerprint className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#0f293a]">
+                    বায়োমেট্রিক লক সেটিংস
+                  </h3>
+                  <p className="text-[11px] text-[#7a6751]">
+                    ফিঙ্গারপ্রিন্ট বা ফেস আইডি দিয়ে দ্রুত লগইন
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBioModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#7a6751] hover:bg-slate-100 cursor-pointer"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!bioSupported ? (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                এই ব্রাউজার বা অ্যাড্রেসে বায়োমেট্রিক লক সাপোর্ট করছে না (সিকিউর HTTPS এবং ফিঙ্গারপ্রিন্ট/ফেস আইডি সাপোর্টেড ডিভাইস প্রয়োজন)।
+              </div>
+            ) : bioProfile ? (
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                  <p className="font-extrabold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    এই ডিভাইসে বায়োমেট্রিক লক চালু আছে
+                  </p>
+                  <p className="text-[11px] text-emerald-800/80">
+                    অ্যাকাউন্ট: <span className="font-bold">{bioProfile.identifier}</span>
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBioModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-[#e6dcc8] text-xs font-bold text-[#5c4c3a] cursor-pointer"
+                  >
+                    বন্ধ করুন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisableBiometric}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow cursor-pointer"
+                  >
+                    বায়োমেট্রিক লক বন্ধ করুন
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleEnableBiometric} className="space-y-3">
+                <p className="text-xs text-[#5c4c3a] leading-relaxed">
+                  চালু করতে আপনার বর্তমান লগইন পাসওয়ার্ড দিন, এরপর ডিভাইসের ফিঙ্গারপ্রিন্ট / ফেস আইডি দিয়ে নিশ্চিত করুন।
+                </p>
+                <div>
+                  <label className="block text-xs font-bold text-[#5c4c3a] mb-1">
+                    বর্তমান পাসওয়ার্ড
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showBioPwd ? 'text' : 'password'}
+                      value={bioPassword}
+                      onChange={(e) => setBioPassword(e.target.value)}
+                      placeholder="আপনার লগইন পাসওয়ার্ড লিখুন"
+                      required
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#e6dcc8] text-sm focus:outline-none focus:border-[#b88e2d]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBioPwd((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7a6751] cursor-pointer"
+                      aria-label="পাসওয়ার্ড দেখুন"
+                    >
+                      {showBioPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setBioModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-[#e6dcc8] text-xs font-bold text-[#5c4c3a] cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bioBusy}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#0f293a] to-[#1a435e] text-amber-200 text-xs font-bold shadow cursor-pointer disabled:opacity-60"
+                  >
+                    {bioBusy ? 'সেটআপ হচ্ছে...' : 'বায়োমেট্রিক চালু করুন'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

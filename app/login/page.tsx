@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { 
   Lock, User as UserIcon, Mail, Phone, Eye, EyeOff, 
   ArrowRight, AlertCircle, ShieldCheck, ShieldAlert, Loader2,
-  Package, Receipt, BarChart3, Fingerprint, Trash2
+  Package, Receipt, BarChart3, Fingerprint
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/button';
@@ -15,9 +15,7 @@ import { toEnglishDigits } from '@/lib/bengaliUtils';
 import {
   isBiometricSupported,
   getBiometricProfileInfo,
-  registerBiometricLogin,
   authenticateWithBiometric,
-  clearBiometricProfile,
   BiometricProfileInfo,
 } from '@/lib/biometricAuth';
 
@@ -39,7 +37,6 @@ export default function LoginPage() {
   // Biometric (Fingerprint / Face Lock) state
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricProfile, setBiometricProfile] = useState<BiometricProfileInfo | null>(null);
-  const [enableBiometricOnLogin, setEnableBiometricOnLogin] = useState(true);
   const [isBiometricLoading, setIsBiometricLoading] = useState(false);
 
   const biometricLabel = 'বায়োমেট্রিক লক';
@@ -125,44 +122,7 @@ export default function LoginPage() {
       return;
     }
 
-    const cleanId = toEnglishDigits(identifier).trim();
-    if (cleanId && password) {
-      setEnableBiometricOnLogin(true);
-      setErrorMessage(null);
-      setIsBiometricLoading(true);
-      try {
-        const success = await login(cleanId, password);
-        if (success) {
-          if (rememberMe) {
-            localStorage.setItem(REMEMBER_ME_KEY, 'true');
-            localStorage.setItem(SAVED_IDENTIFIER_KEY, cleanId);
-          }
-          try {
-            await registerBiometricLogin(cleanId, password, cleanId);
-            toast.success(`${biometricLabel} লক সেটআপ ও লগইন সফল হয়েছে!`);
-          } catch {
-            toast.success('স্বাগতম! সফলভাবে লগইন হয়েছে।');
-          }
-          router.push('/');
-        }
-      } catch (err: any) {
-        const msg = err?.message || 'ভুল ইমেইল/ইউজারনেম অথবা পাসওয়ার্ড!';
-        setErrorMessage(msg);
-        toast.error(msg);
-      } finally {
-        setIsBiometricLoading(false);
-      }
-      return;
-    }
-
-    setEnableBiometricOnLogin(true);
-    toast.info(`প্রথমবার ${biometricLabel} চালু করতে জিমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন। এরপর এখানে ক্লিক করলেই আনলক হবে।`);
-  };
-
-  const handleClearBiometric = () => {
-    clearBiometricProfile();
-    setBiometricProfile(null);
-    toast.info('এই ডিভাইস থেকে ফিঙ্গারপ্রিন্ট / ফেস লক সরিয়ে ফেলা হয়েছে।');
+    toast.info('বায়োমেট্রিক লক চালু করতে আগে লগইন করে সেটিংস থেকে সক্রিয় করুন।');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -194,17 +154,7 @@ export default function LoginPage() {
           localStorage.removeItem(SAVED_IDENTIFIER_KEY);
         }
 
-        // Setup or refresh Fingerprint / Face Lock if requested by user
-        if (biometricSupported && enableBiometricOnLogin) {
-          try {
-            await registerBiometricLogin(cleanId, cleanPass, cleanId);
-            toast.success('লগইন ও ফিঙ্গারপ্রিন্ট / ফেস লক সফলভাবে চালু হয়েছে!');
-          } catch {
-            toast.success('স্বাগতম! সফলভাবে লগইন হয়েছে।');
-          }
-        } else {
-          toast.success('স্বাগতম! সফলভাবে লগইন হয়েছে।');
-        }
+        toast.success('স্বাগতম! সফলভাবে লগইন হয়েছে।');
 
         router.push('/');
       }
@@ -451,31 +401,6 @@ export default function LoginPage() {
                   </button>
                 </div>
 
-                {/* Active Biometric Quick Status */}
-                {biometricSupported && biometricProfile && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200/70 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={handleBiometricButtonClick}
-                      disabled={isBiometricLoading || isSubmitting}
-                      className="flex items-center gap-1.5 font-bold text-emerald-800 hover:underline cursor-pointer truncate"
-                    >
-                      <Fingerprint className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
-                      <span className="truncate">
-                        {biometricLabel} সক্রিয় — আনলক করতে ট্যাপ করুন
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearBiometric}
-                      disabled={isBiometricLoading || isSubmitting}
-                      title="বায়োমেট্রিক লক মুছুন"
-                      className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer shrink-0 p-0.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
 
                 {/* Caps Lock Alert */}
                 {capsLockOn && (

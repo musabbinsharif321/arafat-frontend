@@ -164,7 +164,7 @@ export async function registerBiometricLogin(
       authenticatorSelection: {
         authenticatorAttachment: 'platform',
         userVerification: 'required',
-        residentKey: 'preferred',
+        residentKey: 'discouraged',
       },
       timeout: 60000,
       attestation: 'none',

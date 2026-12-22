@@ -13,12 +13,19 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Building2, Phone, Settings as SettingsIcon, Users, UserPlus, 
   Shield, ShieldCheck, KeyRound, Edit2, Trash2, CheckCircle2, 
-  Lock, Eye, EyeOff, User, Camera, Upload, Mail, Sparkles, Image as ImageIcon, ShieldAlert
+  Lock, Eye, EyeOff, User, Camera, Upload, Mail, Sparkles, Image as ImageIcon, ShieldAlert, Fingerprint
 } from 'lucide-react';
 import { api, UserData } from '@/lib/api';
 import { useAuth } from '@/lib/authContext';
 import { cn } from '@/lib/utils';
 import { toEnglishDigits } from '@/lib/bengaliUtils';
+import {
+  isBiometricSupported,
+  getBiometricProfileInfo,
+  registerBiometricLogin,
+  clearBiometricProfile,
+  type BiometricProfileInfo,
+} from '@/lib/biometricAuth';
 
 export default function SettingsPage() {
   const { user: currentUser, token, isAdmin, refreshUser } = useAuth();
@@ -33,6 +40,59 @@ export default function SettingsPage() {
   const [showProfilePassword, setShowProfilePassword] = useState(false);
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Biometric Lock Settings State
+  const [bioSupported, setBioSupported] = useState(false);
+  const [bioProfile, setBioProfile] = useState<BiometricProfileInfo | null>(null);
+  const [bioPassword, setBioPassword] = useState('');
+  const [showBioPwd, setShowBioPwd] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    isBiometricSupported().then((supported) => {
+      if (!active) return;
+      setBioSupported(supported);
+      if (supported) {
+        setBioProfile(getBiometricProfileInfo());
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleEnableBiometric = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const loginId = (currentUser?.email || currentUser?.username || '').trim();
+    if (!loginId) {
+      toast.error('লগইন অ্যাকাউন্ট পাওয়া যায়নি।');
+      return;
+    }
+    if (!bioPassword.trim()) {
+      toast.error('আপনার বর্তমান লগইন পাসওয়ার্ড দিন।');
+      return;
+    }
+    setBioBusy(true);
+    try {
+      await api.auth.login(loginId, bioPassword);
+      await registerBiometricLogin(loginId, bioPassword, currentUser?.full_name || loginId);
+      setBioProfile(getBiometricProfileInfo());
+      setBioPassword('');
+      toast.success('বায়োমেট্রিক লক সফলভাবে চালু হয়েছে!');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'বায়োমেট্রিক লক চালু করা যায়নি। সঠিক পাসওয়ার্ড দিন।';
+      toast.error(msg);
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleDisableBiometric = () => {
+    clearBiometricProfile();
+    setBioProfile(null);
+    toast.success('এই ডিভাইস থেকে বায়োমেট্রিক লক বন্ধ করা হয়েছে।');
+  };
 
   // Sync profile state when currentUser updates
   useEffect(() => {
@@ -658,6 +718,89 @@ export default function SettingsPage() {
               </div>
 
             </form>
+          </CardContent>
+        </Card>
+
+        {/* BIOMETRIC LOCK SETTINGS CARD */}
+        <Card className="border-slate-200 shadow-sm rounded-3xl overflow-hidden bg-white">
+          <CardHeader className="bg-emerald-50/60 border-b border-emerald-100 py-4 px-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base font-black text-slate-900">
+                  <Fingerprint className="w-5 h-5 text-emerald-600" />
+                  বায়োমেট্রিক লক (Fingerprint / Face Lock)
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-600 mt-0.5">
+                  এই ডিভাইস থেকে এক ট্যাপে দ্রুত লগইন করতে বায়োমেট্রিক লক চালু বা বন্ধ করুন
+                </CardDescription>
+              </div>
+              <span
+                className={cn(
+                  'text-[11px] font-bold px-3 py-1 rounded-full self-start sm:self-auto border',
+                  bioProfile
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                )}
+              >
+                {bioProfile ? 'সক্রিয়' : 'বন্ধ'}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="p-6">
+            {!bioSupported ? (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                এই ব্রাউজার বা অ্যাড্রেসে বায়োমেট্রিক লক সাপোর্ট করছে না (HTTPS অথবা বায়োমেট্রিক সাপোর্টেড ডিভাইস প্রয়োজন)।
+              </p>
+            ) : bioProfile ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-slate-700">
+                  <p className="font-bold text-emerald-800">এই ডিভাইসে বায়োমেট্রিক লক সক্রিয় রয়েছে।</p>
+                  <p className="text-slate-500 mt-0.5">অ্যাকাউন্ট: {bioProfile.identifier}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={handleDisableBiometric}
+                  className="rounded-xl font-bold text-xs px-5 h-9 cursor-pointer"
+                >
+                  বায়োমেট্রিক লক বন্ধ করুন
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleEnableBiometric} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                <div className="flex-1 space-y-1.5">
+                  <Label className="text-xs font-bold text-slate-700">
+                    চালু করতে বর্তমান লগইন পাসওয়ার্ড দিন
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      type={showBioPwd ? 'text' : 'password'}
+                      value={bioPassword}
+                      onChange={(e) => setBioPassword(e.target.value)}
+                      placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
+                      required
+                      data-no-bangla="true"
+                      className="h-10 rounded-xl pr-10 text-xs no-bangla"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBioPwd((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="পাসওয়ার্ড দেখুন"
+                    >
+                      {showBioPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <Button
+                  type="submit"
+                  disabled={bioBusy}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 h-10 rounded-xl cursor-pointer"
+                >
+                  {bioBusy ? 'সেটআপ হচ্ছে...' : 'বায়োমেট্রিক চালু করুন'}
+                </Button>
+              </form>
+            )}
           </CardContent>
         </Card>
 
