@@ -127,6 +127,8 @@ function TransactionsContent() {
   const filterParam = searchParams ? searchParams.get('filter') : null;
   const typeParam = searchParams ? searchParams.get('type') : null;
   const actionParam = searchParams ? searchParams.get('action') : null;
+  const withdrawRequestParam = searchParams ? searchParams.get('withdraw_request') : null;
+  const [activeWithdrawRequest, setActiveWithdrawRequest] = useState<any>(null);
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [banks, setBanks] = useState<Bank[]>([]);
@@ -984,6 +986,44 @@ function TransactionsContent() {
       if (typeParam === 'income' || typeParam === 'expense' || typeParam === 'contra') {
         setActiveTab(typeParam);
       }
+      if (withdrawRequestParam) {
+        try {
+          const req = await api.portalWithdraws.get(withdrawRequestParam);
+          if (!ignore && req) {
+            setActiveWithdrawRequest(req);
+            handleOpenAddForm('expense', String(req.party_id), loadedCusts, loadedSupps, loadedEngineers, 'engineer');
+            setPaidAmount(Number(req.amount || 0));
+            setReferenceNo(`WD-${req.id}`);
+            if (req.payout_channel === 'mfs') {
+              const mfsLabel = req.mfs_provider_label || (req.mfs_provider || 'MFS').toUpperCase();
+              setPaymentMethod('MFS');
+              setBankName(`${mfsLabel} - ${req.mfs_number}`);
+              setSelectedShopBank(`${mfsLabel} - ${req.mfs_number}`);
+              setSenderAccountNo(req.mfs_number || '');
+              setPaymentNote(`ইঞ্জিনিয়ার উত্তোলন রিকোয়েস্ট #${req.id} | ${mfsLabel}: ${req.mfs_number}${req.note ? ' | ' + req.note : ''}`);
+            } else {
+              const bankSummary = [
+                req.bank_name,
+                req.bank_branch ? `শাখা: ${req.bank_branch}` : '',
+                `A/C: ${req.bank_account_number}`,
+                `নাম: ${req.bank_account_name}`,
+                req.routing_number ? `রাউটিং: ${req.routing_number}` : '',
+              ].filter(Boolean).join(' | ');
+              setPaymentMethod('Bank');
+              setBankName(bankSummary);
+              setSelectedShopBank(bankSummary);
+              setSenderBankName(req.bank_name || '');
+              setSenderAccountNo(req.bank_account_number || '');
+              setAccountHolderName(req.bank_account_name || req.party_name || '');
+              setPaymentNote(`ইঞ্জিনিয়ার উত্তোলন রিকোয়েস্ট #${req.id} | ${bankSummary}${req.note ? ' | ' + req.note : ''}`);
+            }
+            return;
+          }
+        } catch (err) {
+          console.error('Error loading withdraw request:', err);
+        }
+      }
+
       if (typeParam === 'contra' || actionParam === 'create') {
         if (typeParam === 'contra') {
           setIsAddMoneyOpen(true);
@@ -997,7 +1037,7 @@ function TransactionsContent() {
     init();
     return () => { ignore = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typeParam, actionParam, partyParam, partyTypeParam, loadAllTransactionsData]);
+  }, [typeParam, actionParam, partyParam, partyTypeParam, withdrawRequestParam, loadAllTransactionsData]);
 
   // Reset Filters
   const handleResetFilters = () => {
@@ -1065,7 +1105,15 @@ function TransactionsContent() {
 
     const partyObj: any = selectedParty;
     const isSplit = paymentMethod === 'Split';
-    const effPayMethod = isSplit ? 'split' : (paymentMethod.toLowerCase().includes('bank') ? 'bank' : (paymentMethod.toLowerCase().includes('cheque') || paymentMethod.toLowerCase().includes('check')) ? 'cheque' : 'cash');
+    const effPayMethod = isSplit
+      ? 'split'
+      : paymentMethod === 'MFS'
+      ? 'mobile_banking'
+      : paymentMethod.toLowerCase().includes('bank')
+      ? 'bank'
+      : (paymentMethod.toLowerCase().includes('cheque') || paymentMethod.toLowerCase().includes('check'))
+      ? 'cheque'
+      : 'cash';
 
     const finalCashAmt = isSplit ? (cashPaidAmount || 0) : (effPayMethod === 'cash' ? paidAmount : 0);
     const finalChequeAmt = isSplit ? (chequePaidAmount || 0) : (effPayMethod === 'cheque' ? paidAmount : 0);
@@ -1183,8 +1231,20 @@ function TransactionsContent() {
         }
         toast.success('পেমেন্ট সফলভাবে আপডেট করা হয়েছে');
       } else {
-        await api.transactions.create(payload);
+        const createdTx = await api.transactions.create(payload);
         toast.success('পেমেন্ট সফলভাবে সংরক্ষণ করা হয়েছে');
+        if (activeWithdrawRequest?.id) {
+          try {
+            await api.portalWithdraws.updateStatus(activeWithdrawRequest.id, {
+              status: 'paid',
+              paid_transaction_id: createdTx?.id,
+            });
+            window.dispatchEvent(new Event('withdrawRequestsUpdated'));
+          } catch (wdErr) {
+            console.warn('Could not mark withdraw request as paid:', wdErr);
+          }
+          setActiveWithdrawRequest(null);
+        }
       }
 
       setEditingTransactionId(null);
@@ -2237,6 +2297,55 @@ function TransactionsContent() {
             {/* SCROLLABLE FORM BODY & STICKY FOOTER */}
             <form onSubmit={handleSubmitPaymentForm} className="flex-1 flex flex-col justify-between overflow-y-auto">
               <div className="p-4 md:p-6 w-full space-y-6 flex-1">
+                {activeWithdrawRequest && (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-bengali">
+                    <div className="space-y-1">
+                      <div className="flex items-center flex-wrap gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white text-[11px] font-black">
+                          ইঞ্জিনিয়ার উত্তোলন রিকোয়েস্ট #{activeWithdrawRequest.id}
+                        </span>
+                        <span className="text-xs font-black text-slate-900">
+                          {activeWithdrawRequest.party_name} • ৳ {toBengaliDigits(Number(activeWithdrawRequest.amount || 0).toLocaleString('en-IN'))}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">
+                        {activeWithdrawRequest.payout_channel === 'mfs' ? (
+                          <>
+                            মাধ্যম: <span className="text-amber-900 font-black">{activeWithdrawRequest.mfs_provider_label || activeWithdrawRequest.mfs_provider}</span> • নম্বর: <span className="font-mono font-black text-slate-900">{activeWithdrawRequest.mfs_number}</span>
+                          </>
+                        ) : (
+                          <>
+                            ব্যাংক: <span className="text-amber-900 font-black">{activeWithdrawRequest.bank_name}</span>
+                            {activeWithdrawRequest.bank_branch ? ` (${activeWithdrawRequest.bank_branch})` : ''} • A/C: <span className="font-mono font-black text-slate-900">{activeWithdrawRequest.bank_account_number}</span> • নাম: {activeWithdrawRequest.bank_account_name}
+                            {activeWithdrawRequest.routing_number ? ` • রাউটিং: ${activeWithdrawRequest.routing_number}` : ''}
+                          </>
+                        )}
+                      </p>
+                      {activeWithdrawRequest.note && (
+                        <p className="text-[11px] text-slate-600">নোট: {activeWithdrawRequest.note}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const copyVal = activeWithdrawRequest.payout_channel === 'mfs'
+                            ? activeWithdrawRequest.mfs_number
+                            : activeWithdrawRequest.bank_account_number;
+                          if (copyVal && navigator.clipboard) {
+                            navigator.clipboard.writeText(copyVal);
+                            toast.success('অ্যাকাউন্ট নম্বর কপি হয়েছে');
+                          }
+                        }}
+                        className="h-8 px-3 rounded-lg bg-white border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-bold cursor-pointer"
+                      >
+                        নম্বর কপি করুন
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   
                   {/* LEFT 8 COLUMNS: CUSTOMER / PAYMENT / BANK / ATTACHMENT CARDS */}
@@ -2484,6 +2593,7 @@ function TransactionsContent() {
                                 <SelectTrigger className="rounded-md h-10 bg-slate-50 border-slate-200 text-xs font-bold font-bengali">
                                   <SelectValue>
                                     {(paymentType === 'expense' && paymentMethod === 'Split' ? 'Cash' : paymentMethod) === 'Cash' ? '💵 নগদ (Cash)' :
+                                     paymentMethod === 'MFS' ? '📱 মোবাইল ব্যাংকিং (MFS)' :
                                      paymentMethod === 'Split' ? '💵+📄 নগদ ও চেক (স্প্লিট পেমেন্ট)' :
                                      paymentMethod === 'Cheque' || paymentMethod === 'Check' ? '📄 চেক (Cheque)' :
                                      paymentMethod === 'Bank' ? '🏦 ব্যাংক ট্রান্সফার' :
@@ -2492,6 +2602,7 @@ function TransactionsContent() {
                                 </SelectTrigger>
                                 <SelectContent className="font-bengali text-xs font-bold z-[99999]">
                                   <SelectItem value="Cash">💵 নগদ (Cash)</SelectItem>
+                                  <SelectItem value="MFS">📱 মোবাইল ব্যাংকিং (MFS)</SelectItem>
                                   {paymentType === 'income' && (
                                     <SelectItem value="Split">💵+📄 নগদ ও চেক (স্প্লিট পেমেন্ট)</SelectItem>
                                   )}
@@ -2620,6 +2731,42 @@ function TransactionsContent() {
                               />
                             </div>
                           </div>
+
+                          {/* MFS DETAILS (bKash / Nagad / Rocket / Upay) */}
+                          {paymentMethod === 'MFS' && (
+                            <div className="p-3.5 bg-pink-50/60 border border-pink-200 rounded-md space-y-2 font-bengali text-xs animate-in fade-in-0">
+                              <p className="font-bold text-pink-900 flex items-center gap-1">
+                                📱 মোবাইল ব্যাংকিং (বিকাশ / নগদ / রকেট / উপায়) তথ্য
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <Label className="text-[10px] font-bold text-slate-600">
+                                    মাধ্যম ও অ্যাকাউন্ট নম্বর *
+                                  </Label>
+                                  <Input
+                                    placeholder="যেমন: বিকাশ - 01XXXXXXXXX"
+                                    value={bankName}
+                                    onChange={e => {
+                                      setBankName(e.target.value);
+                                      setSelectedShopBank(e.target.value);
+                                    }}
+                                    className="h-9 rounded-md bg-white text-xs font-bold font-bengali"
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-[10px] font-bold text-slate-600">
+                                    ট্রানজেকশন আইডি / TrxID (ঐচ্ছিক)
+                                  </Label>
+                                  <Input
+                                    placeholder="TrxID"
+                                    value={transactionRef}
+                                    onChange={e => setTransactionRef(e.target.value)}
+                                    className="h-9 rounded-md bg-white text-xs font-mono"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
 
                           {/* BANK DETAILS */}
                           {paymentMethod === 'Bank' && (

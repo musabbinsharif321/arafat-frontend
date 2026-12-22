@@ -36,7 +36,14 @@ import {
   Wallet,
   Sparkles,
   ArrowRight,
-  FileSpreadsheet
+  FileSpreadsheet,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
+  RefreshCw,
+  MessageCircle
 } from 'lucide-react';
 import { DataImportModal } from '@/components/DataImportModal';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -172,6 +179,79 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
   const [editing, setEditing] = useState<Party | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [showFormPortalPwd, setShowFormPortalPwd] = useState(false);
+
+  // Manual Engineer Portal Password Modal State
+  const [portalModalParty, setPortalModalParty] = useState<Party | null>(null);
+  const [portalEmail, setPortalEmail] = useState('');
+  const [portalPasswordInput, setPortalPasswordInput] = useState('');
+  const [showPortalPassword, setShowPortalPassword] = useState(true);
+  const [portalSaving, setPortalSaving] = useState(false);
+  const [savedPortalCreds, setSavedPortalCreds] = useState<{ email: string; password: string } | null>(null);
+  const [copiedPortalCreds, setCopiedPortalCreds] = useState(false);
+
+  const openPortalPasswordModal = (party: Party) => {
+    setPortalModalParty(party);
+    setPortalEmail(party.email || '');
+    setPortalPasswordInput('');
+    setShowPortalPassword(true);
+    setSavedPortalCreds(null);
+    setCopiedPortalCreds(false);
+  };
+
+  const handleGenerateRandomPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    let pwd = '';
+    for (let i = 0; i < 8; i++) {
+      pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    setPortalPasswordInput(pwd);
+    setShowPortalPassword(true);
+  };
+
+  const handleSavePortalPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!portalModalParty) return;
+    const cleanEmail = portalEmail.trim().toLowerCase();
+    const cleanPassword = portalPasswordInput.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      toast.error('সঠিক ইমেইল ঠিকানা দিন');
+      return;
+    }
+    if (cleanPassword.length < 6) {
+      toast.error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+      return;
+    }
+    try {
+      setPortalSaving(true);
+      const res = await api.parties.setPortalPassword(portalModalParty.id, {
+        email: cleanEmail,
+        password: cleanPassword,
+      });
+      toast.success(res.detail || 'পোর্টাল পাসওয়ার্ড সেট করা হয়েছে');
+      setSavedPortalCreds({ email: res.email || cleanEmail, password: cleanPassword });
+      void fetchParties();
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message ? err.message : 'পাসওয়ার্ড সেট করা সম্ভব হয়নি';
+      toast.error(msg);
+    } finally {
+      setPortalSaving(false);
+    }
+  };
+
+  const handleCopyPortalCreds = async () => {
+    if (!savedPortalCreds || !portalModalParty) return;
+    const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : '/login';
+    const text = `ইঞ্জিনিয়ার পোর্টাল লগইন তথ্য\nনাম: ${portalModalParty.name}\nলগইন লিংক: ${loginUrl}\nইমেইল: ${savedPortalCreds.email}\nপাসওয়ার্ড: ${savedPortalCreds.password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPortalCreds(true);
+      toast.success('লগইন তথ্য কপি করা হয়েছে');
+      setTimeout(() => setCopiedPortalCreds(false), 2500);
+    } catch {
+      toast.error('কপি করা যায়নি');
+    }
+  };
 
   const toggleMenu = (e: React.MouseEvent<HTMLButtonElement>, partyId: string) => {
     e.stopPropagation();
@@ -219,6 +299,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     joinedDate: string;
     note: string;
     photoUrl: string;
+    portalPassword: string;
   }>({
     businessName: '',
     name: '',
@@ -244,7 +325,8 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     cementCommissionRate: '',
     joinedDate: new Date().toISOString().split('T')[0],
     note: '',
-    photoUrl: ''
+    photoUrl: '',
+    portalPassword: ''
   });
 
   // Cascading Location Helpers
@@ -280,8 +362,10 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       cementCommissionRate: p.cementCommissionRate !== undefined && p.cementCommissionRate > 0 ? String(p.cementCommissionRate) : '',
       joinedDate: p.joinedDate || new Date().toISOString().split('T')[0],
       note: p.note || '',
-      photoUrl: p.photoUrl || ''
+      photoUrl: p.photoUrl || '',
+      portalPassword: ''
     });
+    setShowFormPortalPwd(false);
     setIsAddOpen(true);
   }, [isCustomer, isEngineer]);
 
@@ -415,8 +499,10 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       cementCommissionRate: '',
       joinedDate: new Date().toISOString().split('T')[0],
       note: '',
-      photoUrl: ''
+      photoUrl: '',
+      portalPassword: ''
     });
+    setShowFormPortalPwd(false);
   }, [isEngineer, isCustomer]);
 
   const handleOpenAdd = useCallback(() => {
@@ -494,6 +580,9 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     };
     const notePayload = JSON.stringify(meta) + (formData.note ? `\n${formData.note}` : '');
 
+    const cleanEmail = (formData.email || '').trim();
+    const cleanJoinedDate = toEnglishDigits(formData.joinedDate || '').trim() || new Date().toISOString().split('T')[0];
+
     const payload: PartyData = {
       party_type: type,
       name: formData.name.trim(),
@@ -502,7 +591,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       supply_type: formData.customerType,
       phone: cleanPhone,
       alt_phone: cleanAltPhone,
-      email: formData.email,
+      email: cleanEmail || undefined,
       country: formData.country,
       division: formData.division,
       district: formData.district,
@@ -512,31 +601,56 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       id_type: formData.idType,
       nid: formData.nid,
       tin_number: formData.tinNumber,
-      opening_balance: openBal,
-      credit_limit: credLim,
+      opening_balance: Number(openBal.toFixed(2)),
+      credit_limit: Number(credLim.toFixed(2)),
       credit_days: credDays,
-      discount_percent: discPct,
-      total_due: editing ? (editing.totalDue || 0) : (openBal > 0 ? openBal : 0),
-      advance_balance: editing ? (editing.advanceBalance || 0) : (openBal < 0 ? Math.abs(openBal) : 0),
-      joined_date: formData.joinedDate,
+      discount_percent: Number(discPct.toFixed(2)),
+      total_due: editing ? (editing.totalDue || 0) : (openBal > 0 ? Number(openBal.toFixed(2)) : 0),
+      advance_balance: editing ? (editing.advanceBalance || 0) : (openBal < 0 ? Number(Math.abs(openBal).toFixed(2)) : 0),
+      joined_date: cleanJoinedDate,
       note: isEngineer ? notePayload : formData.note,
       photo_url: formData.photoUrl
     };
 
+    const manualPortalPwd = isEngineer ? formData.portalPassword.trim() : '';
+    if (manualPortalPwd) {
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        toast.error('পোর্টাল পাসওয়ার্ড সেট করতে একটি সঠিক ইমেইল ঠিকানা দিন');
+        return;
+      }
+      if (manualPortalPwd.length < 6) {
+        toast.error('পোর্টাল পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+        return;
+      }
+    }
+
     try {
+      let savedPartyId: string | number | undefined;
       if (editing) {
-        await api.parties.update(editing.id, payload);
+        const updated = await api.parties.update(editing.id, payload);
+        savedPartyId = updated?.id ?? editing.id;
         toast.success(isEngineer ? 'ইঞ্জিনিয়ারের তথ্য আপডেট হয়েছে' : isCustomer ? 'গ্রাহকের তথ্য আপডেট হয়েছে' : 'সরবরাহকারীর তথ্য আপডেট হয়েছে');
       } else {
-        await api.parties.create(payload);
+        const created = await api.parties.create(payload);
+        savedPartyId = created?.id;
         toast.success(isEngineer ? 'নতুন ইঞ্জিনিয়ার নিবন্ধিত হয়েছে' : isCustomer ? 'নতুন গ্রাহক নিবন্ধিত হয়েছে' : 'নতুন সরবরাহকারী নিবন্ধিত হয়েছে');
       }
+
+      if (manualPortalPwd && savedPartyId) {
+        await api.parties.setPortalPassword(savedPartyId, {
+          email: cleanEmail,
+          password: manualPortalPwd,
+        });
+        toast.success('ইঞ্জিনিয়ার পোর্টালের পাসওয়ার্ড সেট করা হয়েছে');
+      }
+
       setIsAddOpen(false);
       resetForm();
       fetchParties();
-    } catch (err) {
-      console.error(err);
-      toast.error('তথ্য সংরক্ষণ করা সম্ভব হয়নি');
+    } catch (err: unknown) {
+      console.error('Party save error:', err);
+      const errMsg = err instanceof Error && err.message ? err.message : 'তথ্য সংরক্ষণ করা সম্ভব হয়নি';
+      toast.error(errMsg);
     }
   };
 
@@ -1028,6 +1142,17 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                           >
                             <Phone className="w-3.5 h-3.5" />
                           </a>
+
+                          {canModifyData && (
+                            <button
+                              type="button"
+                              onClick={() => openPortalPasswordModal(p)}
+                              className="h-8.5 w-8.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 flex items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer"
+                              title="পোর্টাল লগইন পাসওয়ার্ড সেট করুন"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {canModifyData && (
                             <button
@@ -1578,13 +1703,25 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                           </TableCell>
 
                           <TableCell className="py-3.5 px-4 text-right" onClick={e => e.stopPropagation()}>
-                            <TableRowActionMenu
-                              onView={() => router.push(profileRoute)}
-                              onEdit={() => openEdit(p)}
-                              onDelete={() => handleDelete(p.id)}
-                              canEdit={canModifyData}
-                              canDelete={canModifyData}
-                            />
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isEngineer && canModifyData && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPortalPasswordModal(p)}
+                                  className="h-8 w-8 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 flex items-center justify-center transition-colors cursor-pointer"
+                                  title="পোর্টাল লগইন পাসওয়ার্ড সেট করুন"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <TableRowActionMenu
+                                onView={() => router.push(profileRoute)}
+                                onEdit={() => openEdit(p)}
+                                onDelete={() => handleDelete(p.id)}
+                                canEdit={canModifyData}
+                                canDelete={canModifyData}
+                              />
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -1868,18 +2005,48 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                       </div>
 
                       <div className="space-y-1">
-                        <Label className="text-xs font-bold text-slate-700">ইমেইল ঠিকানা (ঐচ্ছিক)</Label>
+                        <Label className="text-xs font-bold text-slate-700">
+                          {isEngineer ? 'ইমেইল ঠিকানা (পোর্টাল লগইনের জন্য)' : 'ইমেইল ঠিকানা (ঐচ্ছিক)'}
+                        </Label>
                         <div className="relative">
                           <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                           <Input
                             type="email"
                             value={formData.email}
                             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                            placeholder=""
+                            placeholder={isEngineer ? 'engineer@gmail.com' : ''}
                             className="rounded-xl h-10 bg-white border-slate-200 pr-9 font-bold"
                           />
                         </div>
                       </div>
+
+                      {isEngineer && (
+                        <div className="space-y-1">
+                          <Label className="text-xs font-bold text-slate-700">
+                            পোর্টাল লগইন পাসওয়ার্ড (ম্যানুয়াল — ঐচ্ছিক)
+                          </Label>
+                          <div className="relative">
+                            <Input
+                              type={showFormPortalPwd ? 'text' : 'password'}
+                              value={formData.portalPassword}
+                              onChange={(e) => setFormData({ ...formData, portalPassword: e.target.value })}
+                              placeholder="ন্যূনতম ৬ অক্ষর (যেমন: 123456)"
+                              className="rounded-xl h-10 bg-white border-slate-200 pr-10 font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowFormPortalPwd((v) => !v)}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              title={showFormPortalPwd ? 'লুকান' : 'দেখুন'}
+                            >
+                              {showFormPortalPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            কোনো ইমেইল বা SMS যাবে না — আপনি পাসওয়ার্ড সেট করে সরাসরি ইঞ্জিনিয়ারকে দিতে পারবেন।
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2380,6 +2547,141 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
         defaultType={isCustomer ? 'customers' : isEngineer ? 'customers' : 'suppliers'}
         onSuccess={fetchParties}
       />
+
+      {/* Manual Engineer Portal Password Modal */}
+      {portalModalParty && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 font-bengali"
+          onClick={() => setPortalModalParty(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0f293a] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-[#d4af37]">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">ইঞ্জিনিয়ার পোর্টাল পাসওয়ার্ড</h3>
+                  <p className="text-[11px] text-slate-300 font-medium">
+                    {portalModalParty.name} • {toBnDigits(portalModalParty.phone)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPortalModalParty(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePortalPassword} className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-700">লগইন ইমেইল ঠিকানা</Label>
+                <Input
+                  type="email"
+                  required
+                  value={portalEmail}
+                  onChange={(e) => setPortalEmail(e.target.value)}
+                  placeholder="engineer@gmail.com"
+                  className="h-10 rounded-xl border-slate-200 font-bold text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-slate-700">নতুন পাসওয়ার্ড (ম্যানুয়াল)</Label>
+                  <button
+                    type="button"
+                    onClick={handleGenerateRandomPassword}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>অটো তৈরি করুন</span>
+                  </button>
+                </div>
+                <div className="relative">
+                  <Input
+                    type={showPortalPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={portalPasswordInput}
+                    onChange={(e) => setPortalPasswordInput(e.target.value)}
+                    placeholder="কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড লিখুন"
+                    className="h-10 rounded-xl border-slate-200 pr-10 font-bold text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPortalPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showPortalPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  কোনো ইমেইল বা SMS পাঠানো হবে না। পাসওয়ার্ড সেভ করে সরাসরি ইঞ্জিনিয়ারকে দিন।
+                </p>
+              </div>
+
+              {savedPortalCreds && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+                  <p className="text-xs font-black text-emerald-800">
+                    পাসওয়ার্ড সেভ হয়েছে — নিচের তথ্য ইঞ্জিনিয়ারকে দিন:
+                  </p>
+                  <div className="text-xs space-y-1 bg-white rounded-lg p-2.5 border border-emerald-100 font-mono text-slate-800">
+                    <div><span className="font-bengali font-bold text-slate-500">ইমেইল:</span> {savedPortalCreds.email}</div>
+                    <div><span className="font-bengali font-bold text-slate-500">পাসওয়ার্ড:</span> {savedPortalCreds.password}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleCopyPortalCreds}
+                      className="flex-1 h-9 rounded-lg border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedPortalCreds ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedPortalCreds ? 'কপি হয়েছে' : 'তথ্য কপি করুন'}</span>
+                    </Button>
+                    {portalModalParty.phone && (
+                      <a
+                        href={`https://wa.me/${portalModalParty.phone.replace(/[^0-9]/g, '').startsWith('88') ? portalModalParty.phone.replace(/[^0-9]/g, '') : '88' + portalModalParty.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`ইঞ্জিনিয়ার পোর্টাল লগইন তথ্য\nনাম: ${portalModalParty.name}\nলগইন লিংক: ${typeof window !== 'undefined' ? window.location.origin + '/login' : '/login'}\nইমেইল: ${savedPortalCreds.email}\nপাসওয়ার্ড: ${savedPortalCreds.password}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPortalModalParty(null)}
+                  className="h-9 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  বন্ধ করুন
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={portalSaving}
+                  className="h-9 px-5 rounded-xl bg-[#0f293a] hover:bg-[#173c54] text-white text-xs font-bold cursor-pointer"
+                >
+                  {portalSaving ? 'সেভ হচ্ছে...' : 'পাসওয়ার্ড সেভ করুন'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }

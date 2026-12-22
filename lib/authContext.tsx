@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { api, AuthUserData } from '@/lib/api';
 
-export type UserRole = 'developer' | 'admin' | 'viewer';
+export type UserRole = 'developer' | 'admin' | 'viewer' | 'customer' | 'engineer';
 
 export interface AuthContextType {
   user: AuthUserData | null;
@@ -16,6 +16,9 @@ export interface AuthContextType {
   isDeveloper: boolean;
   isAdmin: boolean;
   isViewer: boolean;
+  isCustomer: boolean;
+  isEngineer: boolean;
+  isPortalUser: boolean;
   canEditInvoice: boolean;
   canDeleteInvoice: boolean;
   canCreateInvoice: boolean;
@@ -39,12 +42,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Hydrate instantly from localStorage so UI renders in 0ms, then verify in background
+  // Hydrate from sessionStorage (cleared automatically when tab/browser/app is closed)
   useEffect(() => {
     const initAuth = async () => {
       try {
-        const savedToken = localStorage.getItem(TOKEN_KEY);
-        const savedUser = localStorage.getItem(USER_KEY);
+        // Clear any old persistent localStorage tokens so sessions never survive browser/app close
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+
+        const savedToken = sessionStorage.getItem(TOKEN_KEY);
+        const savedUser = sessionStorage.getItem(USER_KEY);
         if (savedToken && savedUser) {
           let cachedUserObj: AuthUserData | null = null;
           try {
@@ -70,15 +77,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             if (freshUser) {
               setToken(savedToken);
               setUser(freshUser);
-              localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
+              sessionStorage.setItem(USER_KEY, JSON.stringify(freshUser));
             }
           } catch (e: any) {
             // If token invalid, clear state (route guard effect will redirect to /login)
             if (e?.message?.includes('Invalid token') || e?.message?.includes('401')) {
               setToken(null);
               setUser(null);
-              localStorage.removeItem(TOKEN_KEY);
-              localStorage.removeItem(USER_KEY);
+              sessionStorage.removeItem(TOKEN_KEY);
+              sessionStorage.removeItem(USER_KEY);
             } else if (!cachedUserObj) {
               setToken(null);
               setUser(null);
@@ -89,7 +96,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           setUser(null);
         }
       } catch (e) {
-        console.error('Error reading auth from localStorage:', e);
+        console.error('Error reading auth from sessionStorage:', e);
         setToken(null);
         setUser(null);
       } finally {
@@ -105,6 +112,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const handleUnauthorized = () => {
       setToken(null);
       setUser(null);
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(USER_KEY);
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       if (pathname !== '/login') {
@@ -116,13 +125,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener('dokan:unauthorized', handleUnauthorized);
   }, [pathname, router]);
 
-  // Route Protection: Redirect to /login if unauthenticated
+  // Route Protection: Redirect to /login if unauthenticated, or lock portal users into /portal
   useEffect(() => {
     if (!isInitialized) return;
 
+    const userIsPortal = !!user && (user.role === 'customer' || user.role === 'engineer');
+
     if (!user && pathname !== '/login') {
       router.replace('/login');
-    } else if (user && pathname === '/login') {
+    } else if (userIsPortal) {
+      if (!pathname.startsWith('/portal')) {
+        router.replace('/portal');
+      }
+    } else if (user && (pathname === '/login' || pathname.startsWith('/portal'))) {
       router.replace('/');
     }
   }, [isInitialized, user, pathname, router]);
@@ -134,8 +149,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (res && res.token && res.user) {
         setToken(res.token);
         setUser(res.user);
-        localStorage.setItem(TOKEN_KEY, res.token);
-        localStorage.setItem(USER_KEY, JSON.stringify(res.user));
+        sessionStorage.setItem(TOKEN_KEY, res.token);
+        sessionStorage.setItem(USER_KEY, JSON.stringify(res.user));
         return true;
       }
       return false;
@@ -154,6 +169,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } finally {
       setToken(null);
       setUser(null);
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(USER_KEY);
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       setIsLoading(false);
@@ -166,7 +183,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const userData = await api.auth.me();
       if (userData) {
         setUser(userData);
-        localStorage.setItem(USER_KEY, JSON.stringify(userData));
+        sessionStorage.setItem(USER_KEY, JSON.stringify(userData));
       }
     } catch (e) {
       console.warn('Failed to refresh user:', e);
@@ -176,17 +193,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // Determine computed role
   const rawRole = (user?.role as string) || (user?.is_superuser ? 'developer' : 'admin');
   const role: UserRole =
-    rawRole === 'developer' || rawRole === 'admin' || rawRole === 'viewer'
+    rawRole === 'developer' ||
+    rawRole === 'admin' ||
+    rawRole === 'viewer' ||
+    rawRole === 'customer' ||
+    rawRole === 'engineer'
       ? rawRole
       : 'viewer';
   const isDeveloper = role === 'developer' || !!user?.is_superuser;
   const isAdmin = role === 'admin' || isDeveloper;
-  const isViewer = role === 'viewer' && !isAdmin && !isDeveloper;
+  const isCustomer = role === 'customer';
+  const isEngineer = role === 'engineer';
+  const isPortalUser = isCustomer || isEngineer;
+  const isViewer = (role === 'viewer' || isPortalUser) && !isAdmin && !isDeveloper;
 
   // Specific Permission Rules:
   // 1. Developer (সর্বোচ্চ অ্যাক্সেস): Full access, can edit and delete invoices.
   // 2. Admin (অ্যাডমিন): Full control, can create and edit invoices, manage customers/suppliers/products/expenses/settings, but CANNOT delete invoices.
-  // 3. Viewer (ভিউয়ার): View-only across the system, cannot create, edit, or delete anything.
+  // 3. Viewer / Portal: View-only (portal users are restricted to /portal).
   const canEditInvoice = isAdmin || isDeveloper;
   const canDeleteInvoice = isDeveloper;
   const canCreateInvoice = isAdmin || isDeveloper;
@@ -207,6 +231,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         isDeveloper,
         isAdmin,
         isViewer,
+        isCustomer,
+        isEngineer,
+        isPortalUser,
         canEditInvoice,
         canDeleteInvoice,
         canCreateInvoice,

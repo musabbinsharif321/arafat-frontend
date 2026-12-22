@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { MobileAppMenuSheet } from './MobileAppMenuSheet';
+import { AdminWithdrawNotifications } from './AdminWithdrawNotifications';
 import { api, TransactionData } from '@/lib/api';
 import { Button } from './ui/button';
 import { HardHat, Truck, Search, Bell, Landmark, CheckCircle2, Calendar, FileText, ShoppingCart, ArrowRight, NotebookPen, Plus, Trash2, X, Info, Menu, LayoutDashboard, Receipt, ArrowRightLeft, LayoutGrid } from 'lucide-react';
@@ -1694,6 +1695,9 @@ export function Shell({ children }: { children: ReactNode }) {
                 </div>
               )}
             </div>
+
+            {/* Engineer Withdraw Request Notifications Bell */}
+            <AdminWithdrawNotifications />
 
             {/* User Avatar & Name & Role */}
             <div className="flex items-center gap-2 sm:gap-2.5 pl-1 sm:pl-3 md:border-l border-slate-200">

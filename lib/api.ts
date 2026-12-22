@@ -269,13 +269,189 @@ export interface AuthUserData {
   last_name?: string;
   full_name?: string;
   phone?: string;
-  role: 'developer' | 'admin' | 'viewer';
+  role: 'developer' | 'admin' | 'viewer' | 'customer' | 'engineer';
   role_display?: string;
   role_badge?: string;
   avatar?: string;
   is_active?: boolean;
   is_superuser?: boolean;
   date_joined?: string;
+}
+
+export interface PortalShopBankAccount {
+  name: string;
+  bank_name: string;
+  account_number: string;
+  branch: string;
+}
+
+export interface PortalShopInfo {
+  id: number | null;
+  business_name: string;
+  phone: string;
+  address: string;
+  logo_url?: string | null;
+  currency: string;
+  receipt_footer?: string;
+  bank_accounts?: PortalShopBankAccount[];
+}
+
+export interface PortalCustomerSiteSummary {
+  id: number;
+  name: string;
+  address: string;
+  contact_person: string;
+  contact_phone: string;
+  total_sales: number;
+  total_paid: number;
+  total_due: number;
+  tx_count: number;
+  rod_kg: number;
+  cement_bags: number;
+}
+
+export interface PortalCustomerTransaction {
+  id: number;
+  invoice_no: string;
+  transaction_type: 'sale' | 'sale_return' | 'payment_in';
+  date: string;
+  site_id: number | null;
+  site_name: string;
+  site_address?: string;
+  subtotal: number;
+  discount: number;
+  total_amount: number;
+  paid_amount: number;
+  due_amount: number;
+  running_balance?: number;
+  payment_method: string;
+  cheque_number?: string | null;
+  cheque_bank?: string | null;
+  cheque_due_date?: string | null;
+  cheque_status?: string | null;
+  note?: string;
+  items: {
+    product_name: string;
+    quantity: number;
+    unit: string;
+    price: number;
+    total: number;
+  }[];
+}
+
+export interface PortalCustomerProfile {
+  portal_type: 'customer';
+  party_id: number;
+  name: string;
+  business_name?: string;
+  phone: string;
+  email: string;
+  address?: string;
+  shop: PortalShopInfo;
+  summary: {
+    total_sales: number;
+    total_paid: number;
+    total_due: number;
+    advance_balance: number;
+    credit_limit: number;
+  };
+  material_summary?: {
+    total_rod_kg: number;
+    total_cement_bags: number;
+    total_other_items: number;
+    total_invoices: number;
+  };
+  monthly_trend?: {
+    month: string;
+    label: string;
+    sales: number;
+    paid: number;
+  }[];
+  sites: {
+    id: number;
+    name: string;
+    address: string;
+    contact_person: string;
+    contact_phone: string;
+  }[];
+  site_summaries?: PortalCustomerSiteSummary[];
+  transactions: PortalCustomerTransaction[];
+  pending_cheques: {
+    invoice_no: string;
+    amount: number;
+    cheque_number: string;
+    cheque_bank: string;
+    due_date: string | null;
+  }[];
+}
+
+export interface PortalEngineerClientBreakdown {
+  customer_name: string;
+  site_name: string;
+  sales_count: number;
+  rod_kg: number;
+  cement_bags: number;
+  commission: number;
+}
+
+export interface PortalEngineerProfile {
+  portal_type: 'engineer';
+  party_id: number;
+  name: string;
+  phone: string;
+  email: string;
+  address?: string;
+  photo_url?: string;
+  shop: PortalShopInfo;
+  summary: {
+    rod_commission_rate: number;
+    cement_commission_rate: number;
+    total_commission_earned: number;
+    total_commission_paid: number;
+    commission_due: number;
+    total_rod_kg?: number;
+    total_cement_bags?: number;
+    total_referred_sales_count?: number;
+    active_clients_count?: number;
+    active_sites_count?: number;
+  };
+  monthly_trend?: {
+    month: string;
+    label: string;
+    commission: number;
+    payout: number;
+    rod_kg: number;
+    cement_bags: number;
+  }[];
+  client_breakdown?: PortalEngineerClientBreakdown[];
+  commission_entries: {
+    id: number;
+    invoice_no: string;
+    date: string;
+    customer_name: string;
+    site_name: string;
+    rod_kg: number;
+    rod_rate: number;
+    cement_bags: number;
+    cement_rate: number;
+    commission: number;
+  }[];
+  payouts: {
+    id: number;
+    invoice_no: string;
+    date: string;
+    amount: number;
+    payment_method: string;
+    note: string;
+  }[];
+}
+
+export type PortalProfile = PortalCustomerProfile | PortalEngineerProfile;
+
+export interface PortalMeResponse {
+  email: string;
+  role: string;
+  profiles: PortalProfile[];
 }
 
 export type UserData = AuthUserData;
@@ -305,7 +481,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const url = `${API_BASE_URL}${cleanEndpoint}`;
   const method = (options.method || 'GET').toUpperCase();
   
-  const token = typeof window !== 'undefined' ? localStorage.getItem('dokan_auth_token') : null;
+  const token = typeof window !== 'undefined' ? sessionStorage.getItem('dokan_auth_token') : null;
   const authHeaders: Record<string, string> = {};
   if (token && /^[a-f0-9]{30,}$/i.test(token.trim())) {
     authHeaders['Authorization'] = `Token ${token.trim()}`;
@@ -342,6 +518,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         if (response.status === 401 && (errorJson?.detail === 'Invalid token.' || errorText.includes('Invalid token') || response.status === 401)) {
           if (typeof window !== 'undefined') {
             clearApiCache();
+            sessionStorage.removeItem('dokan_auth_token');
+            sessionStorage.removeItem('dokan_auth_user');
             localStorage.removeItem('dokan_auth_token');
             localStorage.removeItem('dokan_auth_user');
             window.dispatchEvent(new Event('dokan:unauthorized'));
@@ -547,6 +725,20 @@ export const api = {
     },
     bulkImportLedger: async (data: { party_id?: string | number; clear_existing?: boolean; group_by_date?: boolean; entries: any[] }): Promise<{ success: boolean; created_count: number; affected_parties_count: number; errors: string[] }> => {
       return request('/parties/bulk-import-ledger/', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      });
+    },
+    resendPortalCredentials: async (id: string | number): Promise<{ detail: string; email: string }> => {
+      return request(`/parties/${id}/resend-portal-credentials/`, {
+        method: 'POST',
+      });
+    },
+    setPortalPassword: async (
+      id: string | number,
+      data: { email?: string; password: string }
+    ): Promise<{ detail: string; email: string }> => {
+      return request(`/parties/${id}/set-portal-password/`, {
         method: 'POST',
         body: JSON.stringify(data),
       });
@@ -1008,5 +1200,88 @@ export const api = {
         return request<void>(`/auth/users/${id}/`, { method: 'DELETE' });
       }
     }
+  },
+
+  // Read-only Engineer & Customer Portal
+  portal: {
+    me: async (): Promise<PortalMeResponse> => {
+      return request<PortalMeResponse>('/portal/me/');
+    },
+    updatePhoto: async (photo_url: string): Promise<{ detail: string; photo_url: string }> => {
+      return request<{ detail: string; photo_url: string }>('/portal/me/', {
+        method: 'PATCH',
+        body: JSON.stringify({ photo_url }),
+      });
+    },
+  },
+
+  // Engineer Commission Withdraw Requests
+  portalWithdraws: {
+    list: async (params?: { status?: string; party_id?: number | string }): Promise<EngineerWithdrawListResponse> => {
+      const q = new URLSearchParams();
+      if (params?.status) q.set('status', params.status);
+      if (params?.party_id) q.set('party_id', String(params.party_id));
+      const qs = q.toString();
+      return request<EngineerWithdrawListResponse>(`/portal/withdraw-requests/${qs ? `?${qs}` : ''}`);
+    },
+    get: async (id: number | string): Promise<EngineerWithdrawRequestData> => {
+      return request<EngineerWithdrawRequestData>(`/portal/withdraw-requests/${id}/`);
+    },
+    create: async (payload: {
+      party_id?: number;
+      amount: number;
+      payout_channel: 'mfs' | 'bank';
+      mfs_provider?: 'bkash' | 'nagad' | 'rocket' | 'upay';
+      mfs_number?: string;
+      bank_name?: string;
+      bank_branch?: string;
+      bank_account_name?: string;
+      bank_account_number?: string;
+      routing_number?: string;
+      note?: string;
+    }): Promise<EngineerWithdrawRequestData> => {
+      return request<EngineerWithdrawRequestData>('/portal/withdraw-requests/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    updateStatus: async (
+      id: number | string,
+      payload: { status: 'pending' | 'paid' | 'rejected'; paid_transaction_id?: number | string; admin_note?: string }
+    ): Promise<EngineerWithdrawRequestData> => {
+      return request<EngineerWithdrawRequestData>(`/portal/withdraw-requests/${id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
   }
 };
+
+export interface EngineerWithdrawRequestData {
+  id: number;
+  party_id: number;
+  party_name: string;
+  party_phone: string;
+  party_email: string;
+  amount: number;
+  payout_channel: 'mfs' | 'bank';
+  mfs_provider: '' | 'bkash' | 'nagad' | 'rocket' | 'upay';
+  mfs_provider_label: string;
+  mfs_number: string;
+  bank_name: string;
+  bank_branch: string;
+  bank_account_name: string;
+  bank_account_number: string;
+  routing_number: string;
+  note: string;
+  status: 'pending' | 'paid' | 'rejected';
+  paid_transaction_id: number | null;
+  admin_note: string;
+  created_at: string;
+  processed_at: string | null;
+}
+
+export interface EngineerWithdrawListResponse {
+  pending_count: number;
+  requests: EngineerWithdrawRequestData[];
+}

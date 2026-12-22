@@ -230,13 +230,47 @@
   animation: erp-tab-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes portal-slide-from-right {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes portal-slide-from-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.portal-slide-from-right {
+  animation: portal-slide-from-right 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.portal-slide-from-left {
+  animation: portal-slide-from-left 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .erp-page-enter,
   .erp-overlay-enter,
-  .erp-tab-enter {
+  .erp-tab-enter,
+  .portal-slide-from-right,
+  .portal-slide-from-left {
     animation: none !important;
   }
 }
