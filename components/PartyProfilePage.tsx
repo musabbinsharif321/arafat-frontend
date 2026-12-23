@@ -304,9 +304,15 @@ export function generateLedgerEntries(
         // If paidAmount is 0 and totalAmount was set to discount, use paidAmount + discount
         const creditVal = (paidVal > 0) ? paidVal : (Number(tx.totalAmount || 0) === discountVal ? 0 : Number(tx.totalAmount || 0));
         const totalCredit = creditVal + discountVal;
-        cumulativeBalance -= totalCredit;
 
-        const rcvPrefix = isCustomer ? 'RCV-2026-' : 'PAY-2026-';
+        const isCustomerOut = isCustomer && txType === 'payment_out';
+        if (isCustomerOut) {
+          cumulativeBalance += totalCredit;
+        } else {
+          cumulativeBalance -= totalCredit;
+        }
+
+        const rcvPrefix = isCustomerOut ? 'PAY-2026-' : (isCustomer ? 'RCV-2026-' : 'PAY-2026-');
         const rcvNo = tx.invoiceNo || `${rcvPrefix}${tx.id.slice(0, 5).toUpperCase()}`;
 
         let pMethodLabel = 'নগদ';
@@ -317,7 +323,9 @@ export function generateLedgerEntries(
           pMethodLabel = 'মোবাইল ব্যাংকিং';
         }
 
-        const payDesc = isCustomer 
+        const payDesc = isCustomerOut
+          ? `টাকা প্রদান / অগ্রিম ফেরত [পদ্ধতি: ${pMethodLabel}]${discountVal > 0 ? ` (ছাড়: ৳${toBnDigits(discountVal)})` : ''}${userNote ? ` - ${userNote}` : ''}`
+          : isCustomer
           ? `টাকা প্রাপ্তি / পেমেন্ট জমা [পদ্ধতি: ${pMethodLabel}]${discountVal > 0 ? ` (ছাড়: ৳${toBnDigits(discountVal)})` : ''}${userNote ? ` - ${userNote}` : ''}`
           : `পেমেন্ট পরিশোধ [পদ্ধতি: ${pMethodLabel}]${discountVal > 0 ? ` (ছাড়: ৳${toBnDigits(discountVal)})` : ''}${userNote ? ` - ${userNote}` : ''}`;
 
@@ -328,8 +336,8 @@ export function generateLedgerEntries(
           type: 'PAYMENT',
           description: payDesc,
           invoiceNo: '—',
-          debit: 0,
-          credit: totalCredit,
+          debit: isCustomerOut ? totalCredit : 0,
+          credit: isCustomerOut ? 0 : totalCredit,
           runningBalance: cumulativeBalance,
           paymentMethod: pMethodLabel,
           orderId: tx.id,

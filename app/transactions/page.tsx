@@ -236,7 +236,7 @@ function TransactionsContent() {
   // Form States for Direct Add
   const [txnType, setTxnType] = useState<'income' | 'expense' | 'contra'>('income');
   const [paymentType, setPaymentType] = useState<'income' | 'expense'>('income');
-  const [expensePartyType, setExpensePartyType] = useState<'supplier' | 'engineer'>('supplier');
+  const [expensePartyType, setExpensePartyType] = useState<'supplier' | 'engineer' | 'customer'>('supplier');
   const [autoPaymentId, setAutoPaymentId] = useState<string>('');
   const [amount, setAmount] = useState<number>(0);
   const [category, setCategory] = useState<string>('বিক্রি প্রাপ্তি');
@@ -1062,7 +1062,7 @@ function TransactionsContent() {
       setSelectedParty(cust);
       if (cust) setAccountHolderName(cust.name);
     } else {
-      const list = expensePartyType === 'engineer' ? engineers : suppliers;
+      const list = expensePartyType === 'engineer' ? engineers : expensePartyType === 'customer' ? customers : suppliers;
       const supp = list.find(s => s.id === partyId) || null;
       setSelectedParty(supp);
       if (supp) setAccountHolderName(supp.name);
@@ -1075,7 +1075,7 @@ function TransactionsContent() {
   // Update Invoice Selection
   const handleSelectInvoice = (invId: string) => {
     setSelectedInvoiceId(invId);
-    const invList = (paymentType === 'income' || expensePartyType === 'engineer') ? orders : purchases;
+    const invList = (paymentType === 'income' || expensePartyType === 'engineer' || expensePartyType === 'customer') ? orders : purchases;
     const inv = invList.find(i => i.id === invId) || null;
     setSelectedInvoice(inv);
     if (inv) {
@@ -1095,7 +1095,7 @@ function TransactionsContent() {
   const handleSubmitPaymentForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedParty) {
-      toast.error(paymentType === 'income' ? 'কাস্টমার নির্বাচন করুন' : (expensePartyType === 'engineer' ? 'ইঞ্জিনিয়ার নির্বাচন করুন' : 'সাপ্লায়ার নির্বাচন করুন'));
+      toast.error(paymentType === 'income' || expensePartyType === 'customer' ? 'কাস্টমার নির্বাচন করুন' : (expensePartyType === 'engineer' ? 'ইঞ্জিনিয়ার নির্বাচন করুন' : 'সাপ্লায়ার নির্বাচন করুন'));
       return;
     }
     if (paidAmount <= 0 && (!discountAmount || discountAmount <= 0)) {
@@ -1421,7 +1421,16 @@ function TransactionsContent() {
       newCalculatedAdvance = currentPaymentAmount;
     }
   } else if (paymentType === 'expense' && selectedParty) {
-    if (partyExistingAdvance > 0) {
+    if (expensePartyType === 'customer') {
+      const net = partyDue - partyExistingAdvance + currentPaymentAmount + safeDiscount;
+      if (net >= 0) {
+        newCalculatedDue = net;
+        newCalculatedAdvance = 0;
+      } else {
+        newCalculatedDue = 0;
+        newCalculatedAdvance = Math.abs(net);
+      }
+    } else if (partyExistingAdvance > 0) {
       newCalculatedDue = 0;
       newCalculatedAdvance = partyExistingAdvance + currentPaymentAmount;
     } else if (partyDue > 0) {
@@ -2356,7 +2365,7 @@ function TransactionsContent() {
                       <CardContent className="p-5 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                           <Label className="text-xs uppercase tracking-wider font-black text-slate-700 flex items-center gap-2">
-                            {paymentType === 'income' ? (
+                            {paymentType === 'income' || expensePartyType === 'customer' ? (
                               <>
                                 <User className="w-4 h-4 text-blue-600" />
                                 <span>কাস্টমার তথ্য</span>
@@ -2376,7 +2385,7 @@ function TransactionsContent() {
 
                           {/* Party Type Toggle for Expense (পেমেন্ট প্রদান) */}
                           {paymentType === 'expense' && (
-                            <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
+                            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
                               <span className="text-[11px] font-bold text-slate-500 px-1.5 hidden sm:inline">প্রাপক:</span>
                               <button
                                 type="button"
@@ -2398,6 +2407,28 @@ function TransactionsContent() {
                               >
                                 <Building2 className="w-3.5 h-3.5" />
                                 <span>🏢 সরবরাহকারী (Supplier)</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (expensePartyType !== 'customer') {
+                                    setExpensePartyType('customer');
+                                    setSelectedPartyId('');
+                                    setSelectedParty(null);
+                                    setSelectedInvoiceId('');
+                                    setSelectedInvoice(null);
+                                  }
+                                }}
+                                className={cn(
+                                  "px-3 py-1 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                                  expensePartyType === 'customer'
+                                    ? "bg-emerald-600 text-white shadow-xs font-black"
+                                    : "text-slate-600 hover:text-slate-900"
+                                )}
+                              >
+                                <User className="w-3.5 h-3.5" />
+                                <span>👤 কাস্টমার (Customer)</span>
                               </button>
 
                               <button
@@ -2430,13 +2461,13 @@ function TransactionsContent() {
                           {/* Searchable Customer / Supplier / Engineer Selection */}
                           <div className="sm:col-span-5 space-y-1.5">
                             <Label className="text-xs font-bold text-slate-600">
-                              {paymentType === 'income' 
+                              {paymentType === 'income' || expensePartyType === 'customer'
                                 ? 'কাস্টমার নির্বাচন করুন (সার্চ করুন) *' 
                                 : expensePartyType === 'engineer'
                                   ? 'ইঞ্জিনিয়ার নির্বাচন করুন (সার্চ করুন) *'
                                   : 'সাপ্লায়ার নির্বাচন করুন (সার্চ করুন) *'}
                             </Label>
-                            {paymentType === 'income' ? (
+                            {paymentType === 'income' || expensePartyType === 'customer' ? (
                               <CustomerSearchSelect
                                 customers={customers}
                                 selectedCustomer={selectedParty}
@@ -2469,7 +2500,7 @@ function TransactionsContent() {
                           {/* Party Name */}
                           <div className="sm:col-span-3 space-y-1">
                             <Label className="text-xs font-bold text-slate-500">
-                              {paymentType === 'income' 
+                              {paymentType === 'income' || expensePartyType === 'customer'
                                 ? 'কাস্টমার নাম' 
                                 : expensePartyType === 'engineer'
                                   ? 'ইঞ্জিনিয়ার নাম'
