@@ -75,6 +75,11 @@ export interface PartyProfile {
   customerType?: string;
   supplyType?: string;
   note?: string;
+  bankName?: string;
+  bankBranch?: string;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  routingNumber?: string;
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -825,6 +830,11 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
         customerType: p.customer_type || (isEngineer ? 'সিভিল ইঞ্জিনিয়ার' : 'খুচরা গ্রাহক'),
         supplyType: p.supply_type || '',
         note: cleanNote,
+        bankName: (p as any).bank_name || '',
+        bankBranch: (p as any).bank_branch || '',
+        bankAccountName: (p as any).bank_account_name || '',
+        bankAccountNumber: (p as any).bank_account_number || '',
+        routingNumber: (p as any).routing_number || '',
         createdBy: (p as any).created_by || 'এডমিন ইউজার',
         createdAt: (p as any).created_at || '',
         updatedAt: (p as any).updated_at || '',
@@ -1731,6 +1741,45 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                   </div>
                 </CardContent>
               </Card>
+
+              {/* CARD 5: 🏦 ব্যাংক অ্যাকাউন্ট তথ্য (ইঞ্জিনিয়ারদের জন্য) */}
+              {isEngineer && (
+                <Card className="bg-white border border-emerald-200/80 rounded-2xl shadow-xs md:col-span-2">
+                  <CardContent className="p-5 space-y-4">
+                    <div className="flex items-center gap-2 border-b border-emerald-100 pb-3">
+                      <span className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <CreditCard className="w-4 h-4" />
+                      </span>
+                      <h3 className="text-sm font-black text-slate-900">
+                        ব্যাংক অ্যাকাউন্ট তথ্য (Bank Account Details)
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-y-3.5 gap-x-4 text-xs">
+                      <div>
+                        <span className="text-slate-500 font-medium block">ব্যাংকের নাম</span>
+                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankName || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-medium block">শাখার নাম (Branch)</span>
+                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankBranch || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-medium block">অ্যাকাউন্ট হোল্ডারের নাম</span>
+                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankAccountName || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-medium block">অ্যাকাউন্ট নম্বর</span>
+                        <span className="font-mono font-bold text-slate-900 block mt-0.5">{party.bankAccountNumber || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-medium block">রাউটিং নম্বর</span>
+                        <span className="font-mono font-bold text-slate-900 block mt-0.5">{party.routingNumber || '—'}</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
 
             </div>
 

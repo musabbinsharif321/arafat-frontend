@@ -61,6 +61,11 @@ export interface PartyData {
   joined_date?: string;
   note?: string;
   photo_url?: string;
+  bank_name?: string;
+  bank_branch?: string;
+  bank_account_name?: string;
+  bank_account_number?: string;
+  routing_number?: string;
   sites?: CustomerSiteData[];
 }
 

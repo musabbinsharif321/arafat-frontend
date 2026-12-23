@@ -43,6 +43,7 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Landmark,
   MessageCircle
 } from 'lucide-react';
 import { DataImportModal } from '@/components/DataImportModal';
@@ -110,6 +111,11 @@ export interface Party {
   joinedDate?: string;
   note?: string;
   photoUrl?: string;
+  bankName?: string;
+  bankBranch?: string;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  routingNumber?: string;
   totalDue?: number;
   advanceBalance?: number;
   totalPurchase?: number;
@@ -300,6 +306,11 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     note: string;
     photoUrl: string;
     portalPassword: string;
+    bankName: string;
+    bankBranch: string;
+    bankAccountName: string;
+    bankAccountNumber: string;
+    routingNumber: string;
   }>({
     businessName: '',
     name: '',
@@ -326,7 +337,12 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     joinedDate: new Date().toISOString().split('T')[0],
     note: '',
     photoUrl: '',
-    portalPassword: ''
+    portalPassword: '',
+    bankName: '',
+    bankBranch: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    routingNumber: ''
   });
 
   // Cascading Location Helpers
@@ -363,7 +379,12 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       joinedDate: p.joinedDate || new Date().toISOString().split('T')[0],
       note: p.note || '',
       photoUrl: p.photoUrl || '',
-      portalPassword: ''
+      portalPassword: '',
+      bankName: p.bankName || '',
+      bankBranch: p.bankBranch || '',
+      bankAccountName: p.bankAccountName || '',
+      bankAccountNumber: p.bankAccountNumber || '',
+      routingNumber: p.routingNumber || ''
     });
     setShowFormPortalPwd(false);
     setIsAddOpen(true);
@@ -412,6 +433,11 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       joinedDate: p.joined_date || '',
       note: cleanNote,
       photoUrl: p.photo_url || '',
+      bankName: p.bank_name || '',
+      bankBranch: p.bank_branch || '',
+      bankAccountName: p.bank_account_name || '',
+      bankAccountNumber: p.bank_account_number || '',
+      routingNumber: p.routing_number || '',
       totalDue: dueAmount,
       advanceBalance: advanceAmount,
       totalPurchase: Number(p.total_purchases || 0)
@@ -500,7 +526,12 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       joinedDate: new Date().toISOString().split('T')[0],
       note: '',
       photoUrl: '',
-      portalPassword: ''
+      portalPassword: '',
+      bankName: '',
+      bankBranch: '',
+      bankAccountName: '',
+      bankAccountNumber: '',
+      routingNumber: ''
     });
     setShowFormPortalPwd(false);
   }, [isEngineer, isCustomer]);
@@ -609,7 +640,14 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       advance_balance: editing ? (editing.advanceBalance || 0) : (openBal < 0 ? Number(Math.abs(openBal).toFixed(2)) : 0),
       joined_date: cleanJoinedDate,
       note: isEngineer ? notePayload : formData.note,
-      photo_url: formData.photoUrl
+      photo_url: formData.photoUrl,
+      ...(isEngineer ? {
+        bank_name: formData.bankName.trim(),
+        bank_branch: formData.bankBranch.trim(),
+        bank_account_name: formData.bankAccountName.trim(),
+        bank_account_number: toEnglishDigits(formData.bankAccountNumber).trim(),
+        routing_number: toEnglishDigits(formData.routingNumber).trim(),
+      } : {})
     };
 
     const manualPortalPwd = isEngineer ? formData.portalPassword.trim() : '';
@@ -2405,6 +2443,77 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                             <p className="text-[10px] text-slate-500 font-medium">
                               ১০০ বস্তা সিমেন্ট বিক্রি হলে কমিশন হবে: <strong className="text-orange-700 font-bold font-mono">৳ {(Number(formData.cementCommissionRate || 0) * 100).toLocaleString('en-IN')}</strong>
                             </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Engineer Specific Bank Account Information */}
+                    {isEngineer && (
+                      <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <Landmark className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-black text-emerald-950">ব্যাংক অ্যাকাউন্ট তথ্য (ঐচ্ছিক)</h4>
+                            <p className="text-[11px] text-emerald-700 font-semibold">
+                              কমিশন পেমেন্ট বা ব্যাংক ট্রান্সফারের জন্য ইঞ্জিনিয়ারের ব্যাংক অ্যাকাউন্টের বিবরণ সংরক্ষণ করুন।
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1">
+                          <div className="space-y-1">
+                            <Label className="text-xs font-bold text-slate-700">ব্যাংকের নাম</Label>
+                            <Input
+                              value={formData.bankName}
+                              onChange={(e) => setFormData({ ...formData, bankName: e.target.value })}
+                              placeholder=""
+                              className="rounded-xl h-10 bg-white border-emerald-200 font-bold text-xs"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <Label className="text-xs font-bold text-slate-700">শাখার নাম (Branch)</Label>
+                            <Input
+                              value={formData.bankBranch}
+                              onChange={(e) => setFormData({ ...formData, bankBranch: e.target.value })}
+                              placeholder=""
+                              className="rounded-xl h-10 bg-white border-emerald-200 font-bold text-xs"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <Label className="text-xs font-bold text-slate-700">অ্যাকাউন্ট হোল্ডারের নাম</Label>
+                            <Input
+                              value={formData.bankAccountName}
+                              onChange={(e) => setFormData({ ...formData, bankAccountName: e.target.value })}
+                              placeholder=""
+                              className="rounded-xl h-10 bg-white border-emerald-200 font-bold text-xs"
+                            />
+                          </div>
+
+                          <div className="space-y-1 sm:col-span-2">
+                            <Label className="text-xs font-bold text-slate-700">অ্যাকাউন্ট নম্বর (Account Number)</Label>
+                            <Input
+                              value={formData.bankAccountNumber}
+                              onChange={(e) => setFormData({ ...formData, bankAccountNumber: e.target.value })}
+                              placeholder=""
+                              data-no-bangla="true"
+                              className="rounded-xl h-10 bg-white border-emerald-200 font-mono font-bold text-xs no-bangla"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <Label className="text-xs font-bold text-slate-700">রাউটিং নম্বর (ঐচ্ছিক)</Label>
+                            <Input
+                              value={formData.routingNumber}
+                              onChange={(e) => setFormData({ ...formData, routingNumber: e.target.value })}
+                              placeholder=""
+                              data-no-bangla="true"
+                              className="rounded-xl h-10 bg-white border-emerald-200 font-mono font-bold text-xs no-bangla"
+                            />
                           </div>
                         </div>
                       </div>
