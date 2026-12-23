@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { api, AuthUserData } from '@/lib/api';
 
-export type UserRole = 'developer' | 'admin' | 'viewer' | 'customer' | 'engineer';
+export type UserRole = 'developer' | 'admin' | 'manager' | 'viewer' | 'customer' | 'engineer';
 
 export interface AuthContextType {
   user: AuthUserData | null;
@@ -15,6 +15,7 @@ export interface AuthContextType {
   role: UserRole;
   isDeveloper: boolean;
   isAdmin: boolean;
+  isManager: boolean;
   isViewer: boolean;
   isCustomer: boolean;
   isEngineer: boolean;
@@ -195,6 +196,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const role: UserRole =
     rawRole === 'developer' ||
     rawRole === 'admin' ||
+    rawRole === 'manager' ||
     rawRole === 'viewer' ||
     rawRole === 'customer' ||
     rawRole === 'engineer'
@@ -202,20 +204,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       : 'viewer';
   const isDeveloper = role === 'developer' || !!user?.is_superuser;
   const isAdmin = role === 'admin' || isDeveloper;
+  const isManager = role === 'manager';
   const isCustomer = role === 'customer';
   const isEngineer = role === 'engineer';
   const isPortalUser = isCustomer || isEngineer;
-  const isViewer = (role === 'viewer' || isPortalUser) && !isAdmin && !isDeveloper;
+  const isViewer = (role === 'viewer' || isPortalUser) && !isAdmin && !isManager && !isDeveloper;
 
   // Specific Permission Rules:
   // 1. Developer (সর্বোচ্চ অ্যাক্সেস): Full access, can edit and delete invoices.
   // 2. Admin (অ্যাডমিন): Full control, can create and edit invoices, manage customers/suppliers/products/expenses/settings, but CANNOT delete invoices.
-  // 3. Viewer / Portal: View-only (portal users are restricted to /portal).
-  const canEditInvoice = isAdmin || isDeveloper;
+  // 3. Manager (ম্যানেজার): Same operational control as Admin, except in Settings they can only access Profile & Biometric Lock.
+  // 4. Viewer / Portal: View-only (portal users are restricted to /portal).
+  const canEditInvoice = isAdmin || isManager || isDeveloper;
   const canDeleteInvoice = isDeveloper;
-  const canCreateInvoice = isAdmin || isDeveloper;
-  const canApproveInvoice = isAdmin || isDeveloper;
-  const canModifyData = isAdmin || isDeveloper;
+  const canCreateInvoice = isAdmin || isManager || isDeveloper;
+  const canApproveInvoice = isAdmin || isManager || isDeveloper;
+  const canModifyData = isAdmin || isManager || isDeveloper;
 
   const isProtected = pathname !== '/login';
   const shouldShowLoader = !isInitialized || (isProtected && !user);
@@ -230,6 +234,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         role,
         isDeveloper,
         isAdmin,
+        isManager,
         isViewer,
         isCustomer,
         isEngineer,

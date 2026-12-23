@@ -269,7 +269,7 @@ export interface AuthUserData {
   last_name?: string;
   full_name?: string;
   phone?: string;
-  role: 'developer' | 'admin' | 'viewer' | 'customer' | 'engineer';
+  role: 'developer' | 'admin' | 'manager' | 'viewer' | 'customer' | 'engineer';
   role_display?: string;
   role_badge?: string;
   avatar?: string;

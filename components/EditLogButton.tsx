@@ -19,6 +19,7 @@ interface EditLogButtonProps {
 const ROLE_LABELS: Record<string, string> = {
   developer: 'ডেভেলপার',
   admin: 'অ্যাডমিন',
+  manager: 'ম্যানেজার',
   viewer: 'ভিউয়ার',
   staff: 'ভিউয়ার',
 };

@@ -269,7 +269,7 @@ const SHOP_NAME = 'মেসার্স দেলোয়ার এন্ড ব�
 export function MobileAppMenuSheet({ open, onClose }: MobileAppMenuSheetProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { user, role, isAdmin, isDeveloper, logout } = useAuth();
+  const { user, role, isAdmin, isManager, isDeveloper, logout } = useAuth();
   const [query, setQuery] = useState('');
 
   const filteredSections = useMemo(() => {
@@ -277,12 +277,12 @@ export function MobileAppMenuSheet({ open, onClose }: MobileAppMenuSheetProps) {
     return APP_SECTIONS.map((section) => ({
       ...section,
       items: section.items.filter((item) => {
-        if (item.adminOnly && !isAdmin && !isDeveloper) return false;
+        if (item.adminOnly && !isAdmin && !isManager && !isDeveloper) return false;
         if (!q) return true;
         return item.name.toLowerCase().includes(q);
       }),
     })).filter((s) => s.items.length > 0);
-  }, [query, isAdmin, isDeveloper]);
+  }, [query, isAdmin, isManager, isDeveloper]);
 
   const isHrefActive = (href: string) => {
     const [base, qs] = href.split('?');
@@ -343,9 +343,11 @@ export function MobileAppMenuSheet({ open, onClose }: MobileAppMenuSheetProps) {
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/30 text-[10px] font-bold text-amber-200">
                         {role === 'developer'
                           ? 'ডেভেলপার'
-                          : role === 'viewer'
-                            ? 'ভিউয়ার'
-                            : 'অ্যাডমিন'}
+                          : role === 'manager'
+                            ? 'ম্যানেজার'
+                            : role === 'viewer'
+                              ? 'ভিউয়ার'
+                              : 'অ্যাডমিন'}
                       </span>
                       <span className="text-[11px] text-slate-200/85 font-semibold truncate">
                         {user?.full_name || user?.username || ''}

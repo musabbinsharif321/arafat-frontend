@@ -199,6 +199,7 @@ export default function SettingsPage() {
   const [isSavingWaivePin, setIsSavingWaivePin] = useState(false);
 
   useEffect(() => {
+    if (!isAdmin) return;
     api.settings.get().then(data => {
       const localPin = typeof window !== 'undefined' ? localStorage.getItem('commission_pin') : null;
       setCommissionPin(data.commission_pin || localPin || '1234');
@@ -206,7 +207,7 @@ export default function SettingsPage() {
       const localPin = typeof window !== 'undefined' ? localStorage.getItem('commission_pin') : null;
       if (localPin) setCommissionPin(localPin);
     });
-  }, []);
+  }, [isAdmin]);
 
   const handleSaveWaivePin = () => {
     try {
@@ -255,7 +256,7 @@ export default function SettingsPage() {
     full_name: '',
     phone: '',
     email: '',
-    role: 'viewer' as 'admin' | 'viewer',
+    role: 'viewer' as 'admin' | 'manager' | 'viewer',
     avatar: '',
     is_active: true
   });
@@ -271,8 +272,8 @@ export default function SettingsPage() {
       setUsersLoading(true);
       const list = await api.auth.users.list();
       const raw = Array.isArray(list) ? list : [];
-      // Filter out hidden developer user from UI list
-      setUsersList(raw.filter(u => u.username !== 'developer' && u.role !== 'developer'));
+      // Filter out hidden developer user and portal-only (customer/engineer) accounts from ERP Gmail Access list
+      setUsersList(raw.filter(u => u.username !== 'developer' && u.role !== 'developer' && u.role !== 'customer' && u.role !== 'engineer'));
     } catch (err) {
       console.error('Error loading users:', err);
     } finally {
@@ -286,7 +287,7 @@ export default function SettingsPage() {
       api.auth.users.list().then(list => {
         if (isMounted) {
           const raw = Array.isArray(list) ? list : [];
-          setUsersList(raw.filter(u => u.username !== 'developer' && u.role !== 'developer'));
+          setUsersList(raw.filter(u => u.username !== 'developer' && u.role !== 'developer' && u.role !== 'customer' && u.role !== 'engineer'));
         }
       }).catch(() => {});
     }
@@ -335,7 +336,7 @@ export default function SettingsPage() {
       full_name: u.full_name || '',
       phone: u.phone || '',
       email: u.email || '',
-      role: (u.role === 'admin' || (u.role as string) === 'developer') ? 'admin' : 'viewer',
+      role: (u.role === 'admin' || (u.role as string) === 'developer') ? 'admin' : u.role === 'manager' ? 'manager' : 'viewer',
       avatar: u.avatar || '',
       is_active: u.is_active !== false
     });
@@ -463,6 +464,12 @@ export default function SettingsPage() {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
             👑 অ্যাডমিন (পূর্ণ ক্ষমতা)
+          </span>
+        );
+      case 'manager':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+            🧑‍💼 ম্যানেজার (সেটিংস সীমাবদ্ধ)
           </span>
         );
       case 'viewer':
@@ -1258,6 +1265,7 @@ export default function SettingsPage() {
                 </SelectTrigger>
                 <SelectContent className="font-bengali text-xs font-bold">
                   <SelectItem value="admin">👑 অ্যাডমিন (Admin - পূর্ণ নিয়ন্ত্রণ ও সেটিংস)</SelectItem>
+                  <SelectItem value="manager">🧑‍💼 ম্যানেজার (Manager - অ্যাডমিনের মতো সব কাজ, সেটিংসে শুধু প্রোফাইল ও বায়োমেট্রিক)</SelectItem>
                   <SelectItem value="viewer">👁️ ভিউয়ার (Viewer - শুধুমাত্র দেখার অনুমতি / View Only)</SelectItem>
                 </SelectContent>
               </Select>
