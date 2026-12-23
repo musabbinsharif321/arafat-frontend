@@ -156,7 +156,7 @@ export function buildLedgerPrintRows(
         bill = Math.max(0, bill - (deductLab + deductShip));
       }
 
-      if (txType === 'loan_in') {
+      if (txType === 'loan_in' || (isCustomer && txType === 'payment_out')) {
         priorBalance += (bill || paid);
       } else if (txType === 'payment_in' || txType === 'payment_out' || (isEngineer && txType === 'payment')) {
         priorBalance -= (paid || bill);
@@ -251,6 +251,28 @@ export function buildLedgerPrintRows(
           amount: formatLedgerNum(loanAmt),
           rawDeposit: 0,
           rawAmount: loanAmt,
+        });
+      }
+    } else if (isCustomer && txType === 'payment_out') {
+      if (txnTypeFilter === 'sale') return;
+      const paid = Number(tx.paidAmount || tx.totalAmount || 0);
+      if (paid > 0) {
+        totalAmount += paid;
+        const userNoteText = meta.userNote
+          ? String(meta.userNote).trim()
+          : (tx.notes && typeof tx.notes === 'string' && tx.notes.includes('\n') ? tx.notes.substring(tx.notes.indexOf('\n') + 1).trim() : (!tx.notes?.trim().startsWith('{') ? (tx.notes || '').trim() : ''));
+        const cleanUserNote = userNoteText.replace(/^\[.*?\]\s*/, '').trim();
+        const payDesc = cleanUserNote ? `টাকা প্রদান / ফেরত (${cleanUserNote})` : 'টাকা প্রদান / ফেরত';
+
+        rows.push({
+          date: txDateStr,
+          description: payDesc,
+          quantity: '-',
+          rate: '-',
+          deposit: '-',
+          amount: formatLedgerNum(paid),
+          rawDeposit: 0,
+          rawAmount: paid,
         });
       }
     } else if (txType === 'payment_in' || txType === 'payment_out' || (isEngineer && txType === 'payment')) {
