@@ -403,17 +403,39 @@ export function printEngineerStatement(
   filterNote?: string
 ) {
   const c = profile.shop.currency || '৳';
+  const rules = profile.summary.commission_rules || [];
+  const rateSummaryHtml =
+    rules.length > 0
+      ? rules
+          .map((r) => {
+            const typeLabel = r.productType === 'rod' ? 'রড' : 'সিমেন্ট';
+            const unitLabel = r.productType === 'rod' ? 'কেজি' : 'বস্তা';
+            const label = [r.brand, r.category ? `(${r.category})` : ''].filter(Boolean).join(' ');
+            return `${typeLabel} (${escapeHtml(label)}): <strong>${fmtTaka(r.rate, c)}/${unitLabel}</strong>`;
+          })
+          .join(' • ')
+      : `রড: <strong>${fmtTaka(profile.summary.rod_commission_rate, c)}/কেজি</strong> • সিমেন্ট: <strong>${fmtTaka(profile.summary.cement_commission_rate, c)}/বস্তা</strong>`;
+
   const commRows = entries
-    .map(
-      (e) => `
+    .map((e) => {
+      const breakdown = e.commission_breakdown || [];
+      const detailHtml =
+        breakdown.length > 0
+          ? breakdown
+              .map(
+                (b) =>
+                  `<div><strong>${escapeHtml(b.label)}</strong>: ${fmtQty(b.quantity)} ${escapeHtml(b.unit)} × ${fmtTaka(b.rate, c)} = ${fmtTaka(b.amount, c)}</div>`
+              )
+              .join('')
+          : `${e.rod_kg > 0 ? `<div>রড: ${fmtQty(e.rod_kg)} কেজি</div>` : ''}${e.cement_bags > 0 ? `<div>সিমেন্ট: ${fmtQty(e.cement_bags)} বস্তা</div>` : ''}`;
+      return `
       <tr>
         <td><div class="bold">${escapeHtml(e.invoice_no)}</div><div class="muted">${escapeHtml(e.date)}</div></td>
         <td><div class="bold">${escapeHtml(e.customer_name || '-')}</div>${e.site_name ? `<div class="muted">${escapeHtml(e.site_name)}</div>` : ''}</td>
-        <td class="right">${fmtQty(e.rod_kg)} কেজি</td>
-        <td class="right">${fmtQty(e.cement_bags)} বস্তা</td>
+        <td>${detailHtml || '-'}</td>
         <td class="right emerald bold">${fmtTaka(e.commission, c)}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   const payoutRows = payouts
@@ -448,7 +470,7 @@ export function printEngineerStatement(
       </div>
       <div>
         <div class="kpi-label">কমিশন রেট ও ফিল্টার</div>
-        <div>রড: <strong>${fmtTaka(profile.summary.rod_commission_rate, c)}/কেজি</strong> • সিমেন্ট: <strong>${fmtTaka(profile.summary.cement_commission_rate, c)}/বস্তা</strong></div>
+        <div>${rateSummaryHtml}</div>
         <div class="muted">${escapeHtml(filterNote || 'সকল রেকর্ড')}</div>
       </div>
     </div>
@@ -466,12 +488,11 @@ export function printEngineerStatement(
         <tr>
           <th>চালান ও তারিখ</th>
           <th>গ্রাহক / সাইট</th>
-          <th class="right">রড</th>
-          <th class="right">সিমেন্ট</th>
+          <th>পণ্য ও ব্র্যান্ডভিত্তিক বিবরণ</th>
           <th class="right">কমিশন</th>
         </tr>
       </thead>
-      <tbody>${commRows || '<tr><td colspan="5" style="text-align:center;padding:12px;">কোনো কমিশন রেকর্ড নেই</td></tr>'}</tbody>
+      <tbody>${commRows || '<tr><td colspan="4" style="text-align:center;padding:12px;">কোনো কমিশন রেকর্ড নেই</td></tr>'}</tbody>
     </table>
 
     <h3 style="margin:18px 0 6px;color:#0f293a;">কমিশন উত্তোলন হিস্ট্রি (${payouts.length}টি)</h3>

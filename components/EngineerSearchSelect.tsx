@@ -6,6 +6,7 @@ import { Search, X, ChevronDown, Check, Plus, Phone, UserCheck, HardHat } from '
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { toBengaliDigits } from '@/lib/bengaliUtils';
+import type { EngineerCommissionRule } from '@/lib/engineerCommission';
 
 export interface EngineerOption {
   id: string | number;
@@ -17,6 +18,7 @@ export interface EngineerOption {
   totalDue?: number;
   rodCommissionRate?: number;
   cementCommissionRate?: number;
+  commissionRules?: EngineerCommissionRule[];
 }
 
 interface EngineerSearchSelectProps {
@@ -300,10 +302,11 @@ export function EngineerSearchSelect({
                           <div className="text-[11px] text-slate-500 font-medium flex items-center gap-2 mt-0.5">
                             {eng.phone && <span className="font-mono">{eng.phone}</span>}
                             {eng.businessName && <span>• {eng.businessName}</span>}
-                            {((eng.rodCommissionRate || 0) > 0 || (eng.cementCommissionRate || 0) > 0) && (
+                            {((eng.rodCommissionRate || 0) > 0 || (eng.cementCommissionRate || 0) > 0 || (eng.commissionRules && eng.commissionRules.length > 0)) && (
                               <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.2 rounded border border-emerald-200">
                                 {eng.rodCommissionRate ? `রড: ৳${toBengaliDigits(eng.rodCommissionRate)}/কেজি ` : ''}
-                                {eng.cementCommissionRate ? `সিমেন্ট: ৳${toBengaliDigits(eng.cementCommissionRate)}/বস্তা` : ''}
+                                {eng.cementCommissionRate ? `সিমেন্ট: ৳${toBengaliDigits(eng.cementCommissionRate)}/বস্তা ` : ''}
+                                {eng.commissionRules && eng.commissionRules.length > 0 ? `+${toBengaliDigits(eng.commissionRules.length)} ব্র্যান্ড রেট` : ''}
                               </span>
                             )}
                           </div>

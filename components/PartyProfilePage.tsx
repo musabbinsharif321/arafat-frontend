@@ -28,6 +28,7 @@ import { InvoiceMemo } from '@/components/InvoiceMemo';
 import { PurchaseInvoiceMemo } from '@/components/PurchaseInvoiceMemo';
 import { PaymentVoucherMemo } from '@/components/PaymentVoucherMemo';
 import { SalesInvoiceDetailsView } from '@/components/SalesInvoiceDetailsView';
+import { parseEngineerNoteMeta, formatCommissionRuleLabel, type EngineerCommissionRule } from '@/lib/engineerCommission';
 import { PurchaseInvoiceDetailsView } from '@/components/PurchaseInvoiceDetailsView';
 import { PaymentVoucherDetailsView } from '@/components/PaymentVoucherDetailsView';
 import { SalesReturnDetailsView } from '@/components/SalesReturnDetailsView';
@@ -66,6 +67,7 @@ export interface PartyProfile {
   discountPercent?: number;
   rodCommissionRate?: number;
   cementCommissionRate?: number;
+  commissionRules?: EngineerCommissionRule[];
   idType?: string;
   nid?: string;
   tinNumber?: string;
@@ -788,17 +790,11 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
     try {
       setLoading(true);
       const p = await api.parties.get(id);
-      let rodCommissionRate = 0;
-      let cementCommissionRate = 0;
-      let cleanNote = p.note || '';
-      if (p.note && typeof p.note === 'string' && p.note.trim().startsWith('{')) {
-        try {
-          const parsed = JSON.parse(p.note.split('\n')[0]);
-          rodCommissionRate = Number(parsed.rodCommissionRate || 0);
-          cementCommissionRate = Number(parsed.cementCommissionRate || 0);
-          cleanNote = parsed.userNote !== undefined ? parsed.userNote : (p.note.includes('\n') ? p.note.substring(p.note.indexOf('\n') + 1) : '');
-        } catch {}
-      }
+      const parsedEngMeta = parseEngineerNoteMeta(p.note);
+      const rodCommissionRate = parsedEngMeta.rodCommissionRate;
+      const cementCommissionRate = parsedEngMeta.cementCommissionRate;
+      const commissionRules = parsedEngMeta.commissionRules;
+      const cleanNote = parsedEngMeta.userNote;
 
       setParty({
         id: String(p.id),
@@ -821,6 +817,7 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
         discountPercent: Number(p.discount_percent || 0),
         rodCommissionRate,
         cementCommissionRate,
+        commissionRules,
         idType: (p as any).id_type || (isEngineer ? 'IEB মেম্বারশিপ' : isCustomer ? 'NID' : 'TIN'),
         nid: (p as any).nid || '',
         tinNumber: (p as any).tin_number || '',
@@ -1310,10 +1307,98 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
           )}
         </div>
 
-        {/* 1. TOP HEADER CARD - ULTRA COMPACT HEIGHT */}
+        {/* 1. TOP HEADER CARD - ULTRA COMPACT & MOBILE-FIRST */}
         {party && (
           <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs overflow-hidden print:hidden">
-            <CardContent className="py-2.5 px-4 sm:px-5">
+            <CardContent className="p-3.5 sm:py-3 sm:px-5">
+              {isEngineer ? (
+                <div className="space-y-3.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
+                  {/* Profile Identity & Contact */}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative flex-shrink-0">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-slate-900 to-blue-900 text-white font-bold text-lg flex items-center justify-center border border-slate-200 overflow-hidden">
+                        {party.photoUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={party.photoUrl} alt={party.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span>{(party.businessName || party.name)[0]?.toUpperCase()}</span>
+                        )}
+                      </div>
+                      <span className="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5"></span>
+                    </div>
+
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="text-base font-black text-slate-900 tracking-tight truncate">
+                          {party.businessName || party.name}
+                        </h2>
+                        <span className="inline-block bg-emerald-100/80 text-emerald-700 font-bold text-[10px] px-2 py-0.5 rounded-full">
+                          সক্রিয়
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                          {party.customerCode || `ইঞ্জি-${toBnDigits(String(party.id).padStart(6, '0'))}`}
+                        </span>
+                        {party.phone && (
+                          <a href={`tel:${party.phone}`} className="flex items-center gap-1 text-blue-700 hover:underline">
+                            <Phone className="w-3 h-3" />
+                            {toBnDigits(party.phone)}
+                          </a>
+                        )}
+                        {(party.address || party.thana || party.district) && (
+                          <span className="flex items-center gap-1 truncate">
+                            <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                            {party.address || [party.thana, party.district].filter(Boolean).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Compact Balance Strip (2-col grid on mobile, inline on desktop) */}
+                  <div className="grid grid-cols-2 gap-2.5 lg:flex lg:items-center lg:gap-5 bg-slate-50/90 lg:bg-transparent p-2.5 lg:p-0 rounded-xl lg:rounded-none border border-slate-100 lg:border-0 lg:border-l lg:border-slate-200/80 lg:pl-5">
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-400 block">মোট পাওনা কমিশন</span>
+                      <span className={cn('text-sm font-black block mt-0.5', finalClosingBalance >= 0 ? 'text-emerald-700' : 'text-blue-600')}>
+                        {finalClosingBalance >= 0
+                          ? `৳ ${toBnDigits(finalClosingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}`
+                          : `৳ ${toBnDigits(Math.abs(finalClosingBalance).toLocaleString('en-IN', { minimumFractionDigits: 2 }))} (অগ্রিম)`}
+                      </span>
+                    </div>
+                    <div className="border-l border-slate-200/80 pl-2.5 lg:pl-5">
+                      <span className="text-[10px] font-semibold text-slate-400 block">মোট রেফারেল</span>
+                      <span className="text-sm font-black text-slate-900 block mt-0.5">
+                        ৳ {toBnDigits(totalBill.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Touch-Friendly Action Buttons */}
+                  <div className="grid grid-cols-3 lg:flex items-center gap-2 lg:border-l lg:border-slate-200/80 lg:pl-5">
+                    <Button
+                      onClick={() => router.push(`/engineers?edit=${id}`)}
+                      className="h-9 lg:h-8 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs lg:text-[11px] rounded-xl shadow-2xs flex items-center justify-center gap-1.5 px-3 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />সম্পাদনা
+                    </Button>
+                    <Button
+                      onClick={handlePrintLedger}
+                      variant="outline"
+                      className="h-9 lg:h-8 border-slate-200 text-slate-700 font-bold text-xs lg:text-[11px] rounded-xl hover:bg-slate-50 flex items-center justify-center gap-1.5 px-3 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-slate-500" />প্রিন্ট
+                    </Button>
+                    <Button
+                      onClick={handlePrintLedger}
+                      variant="outline"
+                      className="h-9 lg:h-8 border-slate-200 text-slate-700 font-bold text-xs lg:text-[11px] rounded-xl hover:bg-slate-50 flex items-center justify-center gap-1.5 px-3 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-slate-500" />পিডিএফ
+                    </Button>
+                  </div>
+                </div>
+              ) : (
               <div className="flex flex-col lg:flex-row items-center justify-between gap-3 lg:gap-0">
                 
                 {/* 1. PROFILE & CONTACT */}
@@ -1362,9 +1447,9 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                 {/* 2. CLIENT ID */}
                 <div className="border-t lg:border-t-0 lg:border-l border-slate-200/80 px-4 lg:px-5 py-0.5 self-stretch flex flex-col justify-center gap-1">
                   <div>
-                    <span className="text-[11px] font-medium text-slate-400 block">{isEngineer ? 'ইঞ্জিনিয়ার আইডি' : isCustomer ? 'গ্রাহক আইডি' : 'সরবরাহকারী আইডি'}</span>
+                    <span className="text-[11px] font-medium text-slate-400 block">{isCustomer ? 'গ্রাহক আইডি' : 'সরবরাহকারী আইডি'}</span>
                     <span className="text-xs font-bold text-slate-900 block mt-0.5">
-                      {party.customerCode || `${isEngineer ? 'ইঞ্জি' : isCustomer ? 'গ্রাহক' : 'সরবরাহকারী'}-${toBnDigits(String(party.id).padStart(6, '0'))}`}
+                      {party.customerCode || `${isCustomer ? 'গ্রাহক' : 'সরবরাহকারী'}-${toBnDigits(String(party.id).padStart(6, '0'))}`}
                     </span>
                   </div>
                 </div>
@@ -1378,7 +1463,7 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] font-medium text-slate-400 block">{isEngineer ? 'কমিশন লিমিট' : 'বাকি বা ঋণের সীমা'}</span>
+                    <span className="text-[11px] font-medium text-slate-400 block">বাকি বা ঋণের সীমা</span>
                     <span className="text-xs font-bold text-blue-600 block mt-0.5">
                       ৳ {party.creditLimit ? toBnDigits(party.creditLimit.toLocaleString('en-IN', { minimumFractionDigits: 2 })) : '০.০০'}
                     </span>
@@ -1389,43 +1474,35 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                 <div className="border-t lg:border-t-0 lg:border-l border-slate-200/80 px-4 lg:px-5 py-0.5 self-stretch flex flex-col justify-center gap-1.5">
                   <div>
                     <span className="text-[11px] font-medium text-slate-400 block">
-                      {isEngineer ? 'মোট পাওনা কমিশন' : advanceBalance > 0 ? 'মোট অগ্রিম জমা' : 'মোট বকেয়া'}
+                      {advanceBalance > 0 ? 'মোট অগ্রিম জমা' : 'মোট বকেয়া'}
                     </span>
                     <span className={cn(
                       "text-xs font-black block mt-0.5",
-                      isEngineer 
-                        ? (finalClosingBalance >= 0 ? "text-emerald-700" : "text-blue-600")
-                        : (advanceBalance > 0 ? "text-emerald-600" : "text-rose-600")
+                      advanceBalance > 0 ? "text-emerald-600" : "text-rose-600"
                     )}>
-                      {isEngineer
-                        ? (finalClosingBalance >= 0 
-                            ? `৳ ${toBnDigits(finalClosingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}`
-                            : `৳ ${toBnDigits(Math.abs(finalClosingBalance).toLocaleString('en-IN', { minimumFractionDigits: 2 }))} (অগ্রিম পরিশোধিত)`
-                          )
-                        : (advanceBalance > 0 
-                            ? `৳ ${toBnDigits(advanceBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}` 
-                            : `৳ ${toBnDigits(totalDue.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}`
-                          )
+                      {advanceBalance > 0 
+                        ? `৳ ${toBnDigits(advanceBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}` 
+                        : `৳ ${toBnDigits(totalDue.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}`
                       }
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] font-medium text-slate-400 block">{isEngineer ? 'মোট রেফারেল' : isCustomer ? 'মোট বিক্রয়' : 'মোট ক্রয়'}</span>
+                    <span className="text-[11px] font-medium text-slate-400 block">{isCustomer ? 'মোট বিক্রয়' : 'মোট ক্রয়'}</span>
                     <span className="text-xs font-bold text-slate-900 block mt-0.5">
                       ৳ {toBnDigits(totalBill.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}
                     </span>
                   </div>
                 </div>
 
-                {/* 5. ACTION BUTTONS 2x2 GRID FOR COMPACT HEIGHT */}
-                <div className="border-t lg:border-t-0 lg:border-l border-slate-200/80 pl-0 lg:pl-5 py-0.5 grid grid-cols-2 gap-1.5 min-w-[240px]">
+                {/* 5. ACTION BUTTONS */}
+                <div className="border-t lg:border-t-0 lg:border-l border-slate-200/80 pl-0 lg:pl-5 py-0.5 grid grid-cols-2 gap-1.5 min-w-[220px]">
                   <Button
-                    onClick={() => router.push(isEngineer ? `/engineers?edit=${id}` : isCustomer ? `/customers?edit=${id}` : `/suppliers?edit=${id}`)}
+                    onClick={() => router.push(isCustomer ? `/customers?edit=${id}` : `/suppliers?edit=${id}`)}
                     className="w-full h-7 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] rounded-lg shadow-2xs flex items-center justify-center gap-1 px-2 cursor-pointer"
                   >
                     <Edit3 className="w-3 h-3" />সম্পাদনা
                   </Button>
-                  {isCustomer && totalDue > 0 ? (
+                  {isCustomer && totalDue > 0 && (
                     <Button 
                       onClick={() => {
                         setWaiveAmount(Number(Number(totalDue).toFixed(2)));
@@ -1438,10 +1515,6 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                     >
                       <DollarSign className="w-3 h-3 text-rose-600" />বকেয়া মওকুফ
                     </Button>
-                  ) : (
-                    <Button onClick={handlePrintLedger} variant="outline" className="w-full h-7 border-slate-200 text-slate-700 font-bold text-[10px] rounded-lg hover:bg-slate-50 flex items-center justify-center gap-1 px-2 cursor-pointer">
-                      <Printer className="w-3 h-3 text-slate-500" />লেজার প্রিন্ট
-                    </Button>
                   )}
                   <Button onClick={handlePrintLedger} variant="outline" className="w-full h-7 border-slate-200 text-slate-700 font-bold text-[10px] rounded-lg hover:bg-slate-50 flex items-center justify-center gap-1 px-2 cursor-pointer">
                     <Printer className="w-3 h-3 text-slate-500" />লেজার প্রিন্ট
@@ -1452,16 +1525,20 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                 </div>
 
               </div>
+              )}
             </CardContent>
           </Card>
         )}
 
         {/* 2. NAVIGATION TABS BAR */}
-        <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto bg-white rounded-t-2xl px-3 pt-1 shadow-2xs print:hidden">
+        <div className={cn(
+          "border-b border-slate-200 bg-white rounded-t-2xl pt-1 shadow-2xs print:hidden",
+          isEngineer ? "grid grid-cols-2 sm:flex sm:items-center gap-1 px-2 sm:px-3" : "flex items-center gap-1 overflow-x-auto px-3"
+        )}>
           <button
             onClick={() => setActiveMainTab('profile')}
             className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+              "flex items-center justify-center gap-2 px-4 sm:px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap cursor-pointer",
               activeMainTab === 'profile'
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -1474,7 +1551,7 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
           <button
             onClick={() => setActiveMainTab('ledger')}
             className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+              "flex items-center justify-center gap-2 px-4 sm:px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap cursor-pointer",
               activeMainTab === 'ledger'
                 ? "border-orange-500 text-orange-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -1484,64 +1561,352 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
             <span>লেজার (খতিয়ান)</span>
           </button>
 
-          <button
-            onClick={() => setActiveMainTab('sales')}
-            className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
-              activeMainTab === 'sales'
-                ? "border-orange-500 text-orange-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <FileText className="w-4 h-4" />
-            <span>{isEngineer ? 'রেফারেল ও কাজ' : isCustomer ? 'বিক্রয় তালিকা' : 'ক্রয় তালিকা'}</span>
-          </button>
+          {!isEngineer && (
+            <>
+              <button
+                onClick={() => setActiveMainTab('sales')}
+                className={cn(
+                  "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+                  activeMainTab === 'sales'
+                    ? "border-orange-500 text-orange-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <FileText className="w-4 h-4" />
+                <span>{isCustomer ? 'বিক্রয় তালিকা' : 'ক্রয় তালিকা'}</span>
+              </button>
 
-          <button
-            onClick={() => setActiveMainTab('payments')}
-            className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
-              activeMainTab === 'payments'
-                ? "border-orange-500 text-orange-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>পেমেন্ট ও জমা</span>
-          </button>
+              <button
+                onClick={() => setActiveMainTab('payments')}
+                className={cn(
+                  "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+                  activeMainTab === 'payments'
+                    ? "border-orange-500 text-orange-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>পেমেন্ট ও জমা</span>
+              </button>
 
-          <button
-            onClick={() => setActiveMainTab('documents')}
-            className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
-              activeMainTab === 'documents'
-                ? "border-orange-500 text-orange-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <FilePlus className="w-4 h-4" />
-            <span>ডকুমেন্টস ও ফাইল</span>
-          </button>
+              <button
+                onClick={() => setActiveMainTab('documents')}
+                className={cn(
+                  "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+                  activeMainTab === 'documents'
+                    ? "border-orange-500 text-orange-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <FilePlus className="w-4 h-4" />
+                <span>ডকুমেন্টস ও ফাইল</span>
+              </button>
 
-          <button
-            onClick={() => setActiveMainTab('notes')}
-            className={cn(
-              "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
-              activeMainTab === 'notes'
-                ? "border-orange-500 text-orange-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>মন্তব্য ও নোটস</span>
-          </button>
+              <button
+                onClick={() => setActiveMainTab('notes')}
+                className={cn(
+                  "flex items-center gap-2 px-5 py-3.5 text-xs font-bold transition-all border-b-2 whitespace-nowrap",
+                  activeMainTab === 'notes'
+                    ? "border-orange-500 text-orange-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>মন্তব্য ও নোটস</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* 3. TAB 1: PROFILE TAB CONTENT */}
         {activeMainTab === 'profile' && party && (
           <div className="space-y-5">
-            
-            {/* 2-Column Grid of Detail Cards */}
+            {isEngineer ? (
+              (() => {
+                const engAddressParts = [
+                  party.address,
+                  party.thana,
+                  party.district,
+                  party.division,
+                  party.postcode ? `পোস্ট কোড: ${toBnDigits(party.postcode)}` : '',
+                ]
+                  .map((v) => (v || '').trim())
+                  .filter(Boolean);
+                const engFullAddress = engAddressParts.join(', ');
+
+                const engCementRules = (party.commissionRules || []).filter((r) => r.productType === 'cement');
+                const engRodRules = (party.commissionRules || []).filter((r) => r.productType === 'rod');
+                const hasAnyCommissionRates =
+                  engCementRules.length > 0 ||
+                  engRodRules.length > 0 ||
+                  (party.rodCommissionRate || 0) > 0 ||
+                  (party.cementCommissionRate || 0) > 0;
+
+                const engBankFields = [
+                  { label: 'ব্যাংকের নাম', value: party.bankName, mono: false },
+                  { label: 'শাখার নাম (Branch)', value: party.bankBranch, mono: false },
+                  { label: 'অ্যাকাউন্ট হোল্ডারের নাম', value: party.bankAccountName, mono: false },
+                  { label: 'অ্যাকাউন্ট নম্বর', value: party.bankAccountNumber, mono: true },
+                  { label: 'রাউটিং নম্বর', value: party.routingNumber, mono: true },
+                ].filter((f) => Boolean((f.value || '').trim()));
+
+                const engExtraFields = [
+                  { label: 'রেফারেন্স ব্যক্তি', value: party.referencePerson },
+                  { label: 'প্রারম্ভিক কমিশন পাওনা', value: party.openingBalance ? `৳ ${toBnDigits(party.openingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}` : '' },
+                  { label: 'পরিশোধের মেয়াদ', value: party.creditDays ? `${toBnDigits(party.creditDays)} দিন` : '' },
+                  { label: 'বিশেষ নোট', value: party.note },
+                ].filter((f) => Boolean((f.value || '').trim()));
+
+                return (
+                  <div className="space-y-4">
+                    {/* 3 Clean Commission Summary Cards (Mobile-Optimized 2+1 Grid) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+                      <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
+                        <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 block truncate">মোট অর্জিত কমিশন</span>
+                            <span className="text-base sm:text-lg font-black text-emerald-700 block mt-0.5 truncate">
+                              ৳ {toBnDigits(engineerTotalCommissionEarned.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}
+                            </span>
+                          </div>
+                          <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <DollarSign className="w-4 h-4" />
+                          </span>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
+                        <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 block truncate">মোট পরিশোধিত</span>
+                            <span className="text-base sm:text-lg font-black text-slate-900 block mt-0.5 truncate">
+                              ৳ {toBnDigits(totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}
+                            </span>
+                          </div>
+                          <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <CreditCard className="w-4 h-4" />
+                          </span>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="col-span-2 sm:col-span-1 bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
+                        <CardContent className="p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 block truncate">
+                              {finalClosingBalance >= 0 ? 'বর্তমান পাওনা কমিশন' : 'অগ্রিম পরিশোধিত'}
+                            </span>
+                            <span className={cn('text-lg font-black block mt-0.5 truncate', finalClosingBalance >= 0 ? 'text-rose-600' : 'text-blue-600')}>
+                              ৳ {toBnDigits(Math.abs(finalClosingBalance).toLocaleString('en-IN', { minimumFractionDigits: 2 }))}
+                            </span>
+                          </div>
+                          <span className={cn('w-9 h-9 rounded-xl flex items-center justify-center shrink-0', finalClosingBalance >= 0 ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600')}>
+                            <Receipt className="w-4 h-4" />
+                          </span>
+                        </CardContent>
+                      </Card>
+                    </div>
+
+                    {/* Clean 2-Column Info & Commission Rates Grid (Only Filled Fields) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Contact & Identity Card (Filled Fields Only) */}
+                      <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
+                        <CardContent className="p-5 space-y-4">
+                          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                            <span className="w-7 h-7 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center">
+                              <UserCheck className="w-4 h-4" />
+                            </span>
+                            <h3 className="text-sm font-black text-slate-900">পরিচয় ও যোগাযোগ</h3>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 text-xs">
+                            <div>
+                              <span className="text-slate-500 font-medium block">ইঞ্জিনিয়ারের নাম</span>
+                              <span className="font-bold text-slate-900 block mt-0.5">{party.name}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-medium block">ইঞ্জিনিয়ার আইডি</span>
+                              <span className="font-bold text-slate-900 block mt-0.5">
+                                {party.customerCode || `ইঞ্জি-${toBnDigits(String(party.id).padStart(6, '0'))}`}
+                              </span>
+                            </div>
+                            {party.businessName && party.businessName !== party.name && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">ফার্ম / কনস্ট্রাকশন</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{party.businessName}</span>
+                              </div>
+                            )}
+                            {party.customerType && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">পদবী / ক্যাটাগরি</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{party.customerType}</span>
+                              </div>
+                            )}
+                            {party.phone && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">মোবাইল নম্বর</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{toBnDigits(party.phone)}</span>
+                              </div>
+                            )}
+                            {party.altPhone && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">বিকল্প ফোন নম্বর</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{toBnDigits(party.altPhone)}</span>
+                              </div>
+                            )}
+                            {party.email && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">ইমেইল</span>
+                                <span className="font-bold text-slate-900 block mt-0.5 break-all">{party.email}</span>
+                              </div>
+                            )}
+                            {(party.tinNumber || party.nid) && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">আইডি / মেম্বারশিপ</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{party.tinNumber || party.nid}</span>
+                              </div>
+                            )}
+                            {party.joinedDate && (
+                              <div>
+                                <span className="text-slate-500 font-medium block">যোগদানের তারিখ</span>
+                                <span className="font-bold text-slate-900 block mt-0.5">{formatBnDate(party.joinedDate, 'dd MMMM yyyy')}</span>
+                              </div>
+                            )}
+                            {engFullAddress && (
+                              <div className="col-span-2">
+                                <span className="text-slate-500 font-medium block">ঠিকানা</span>
+                                <span className="font-bold text-slate-900 block mt-0.5 leading-relaxed">{engFullAddress}</span>
+                              </div>
+                            )}
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      {/* Commission Rates Card */}
+                      {hasAnyCommissionRates && (
+                        <Card className="bg-white border border-orange-200/80 rounded-2xl shadow-2xs">
+                          <CardContent className="p-5 space-y-3.5">
+                            <div className="flex items-center justify-between gap-2 border-b border-orange-100 pb-3">
+                              <div className="flex items-center gap-2">
+                                <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
+                                  <DollarSign className="w-4 h-4" />
+                                </span>
+                                <h3 className="text-sm font-black text-slate-900">নির্ধারিত কমিশন রেট</h3>
+                              </div>
+                              {(party.commissionRules || []).length > 0 && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
+                                  {toBnDigits((party.commissionRules || []).length)}টি পণ্য
+                                </span>
+                              )}
+                            </div>
+
+                            {(party.commissionRules || []).length > 0 ? (
+                              <div className="space-y-3">
+                                {engCementRules.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <span className="text-[11px] font-extrabold text-sky-800 block">সিমেন্ট (প্রতি বস্তা)</span>
+                                    <div className="space-y-1.5">
+                                      {engCementRules.map((rule) => (
+                                        <div key={rule.id} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-sky-50/60 border border-sky-200/70 text-xs">
+                                          <span className="font-bold text-slate-800 truncate">
+                                            {formatCommissionRuleLabel(rule.productType, rule.brand, rule.category)}
+                                          </span>
+                                          <span className="font-black text-emerald-700 whitespace-nowrap">
+                                            ৳{toBnDigits(rule.rate)} / বস্তা
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                {engRodRules.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <span className="text-[11px] font-extrabold text-amber-800 block">রড (প্রতি কেজি)</span>
+                                    <div className="space-y-1.5">
+                                      {engRodRules.map((rule) => (
+                                        <div key={rule.id} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/60 border border-amber-200/70 text-xs">
+                                          <span className="font-bold text-slate-800 truncate">
+                                            {formatCommissionRuleLabel(rule.productType, rule.brand, rule.category)}
+                                          </span>
+                                          <span className="font-black text-emerald-700 whitespace-nowrap">
+                                            ৳{toBnDigits(rule.rate)} / কেজি
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-4 flex-wrap text-xs">
+                                {(party.rodCommissionRate || 0) > 0 && (
+                                  <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200/70">
+                                    <span className="text-[10px] text-slate-500 block">রড কমিশন</span>
+                                    <span className="font-black text-slate-900">৳ {toBnDigits(party.rodCommissionRate)} / কেজি</span>
+                                  </div>
+                                )}
+                                {(party.cementCommissionRate || 0) > 0 && (
+                                  <div className="px-3 py-2 rounded-xl bg-sky-50 border border-sky-200/70">
+                                    <span className="text-[10px] text-slate-500 block">সিমেন্ট কমিশন</span>
+                                    <span className="font-black text-slate-900">৳ {toBnDigits(party.cementCommissionRate)} / বস্তা</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Bank Details Card — Shown ONLY if at least one bank field is filled */}
+                      {engBankFields.length > 0 && (
+                        <Card className="bg-white border border-emerald-200/80 rounded-2xl shadow-2xs">
+                          <CardContent className="p-5 space-y-4">
+                            <div className="flex items-center gap-2 border-b border-emerald-100 pb-3">
+                              <span className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                <CreditCard className="w-4 h-4" />
+                              </span>
+                              <h3 className="text-sm font-black text-slate-900">ব্যাংক অ্যাকাউন্ট তথ্য</h3>
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 text-xs">
+                              {engBankFields.map((field) => (
+                                <div key={field.label}>
+                                  <span className="text-slate-500 font-medium block">{field.label}</span>
+                                  <span className={cn('font-bold text-slate-900 block mt-0.5', field.mono && 'font-mono')}>
+                                    {field.value}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Extra Info & Notes Card — Shown ONLY if at least one extra field is filled */}
+                      {engExtraFields.length > 0 && (
+                        <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs">
+                          <CardContent className="p-5 space-y-4">
+                            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                              <span className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
+                                <Users className="w-4 h-4" />
+                              </span>
+                              <h3 className="text-sm font-black text-slate-900">অন্যান্য তথ্য</h3>
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 text-xs">
+                              {engExtraFields.map((field) => (
+                                <div key={field.label} className={field.label === 'বিশেষ নোট' ? 'col-span-2' : ''}>
+                                  <span className="text-slate-500 font-medium block">{field.label}</span>
+                                  <span className="font-bold text-slate-900 block mt-0.5 leading-relaxed">{field.value}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </CardContent>
+                        </Card>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+            /* 2-Column Grid of Detail Cards (Customer / Supplier) */
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               
               {/* CARD 1: 👤 মৌলিক তথ্য */}
@@ -1558,21 +1923,21 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
 
                   <div className="grid grid-cols-2 gap-y-3.5 text-xs">
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'ইঞ্জিনিয়ারের নাম' : isCustomer ? 'গ্রাহকের নাম' : 'কোম্পানি / প্রতিনিধির নাম'}</span>
+                      <span className="text-slate-500 font-medium block">{isCustomer ? 'গ্রাহকের নাম' : 'কোম্পানি / প্রতিনিধির নাম'}</span>
                       <span className="font-bold text-slate-900 block mt-0.5">{party.name}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'ইঞ্জিনিয়ার আইডি' : isCustomer ? 'গ্রাহক আইডি' : 'সরবরাহকারী আইডি'}</span>
-                      <span className="font-bold text-slate-900 block mt-0.5">{party.customerCode || `${isEngineer ? 'ইঞ্জি' : isCustomer ? 'গ্রাহক' : 'সরবরাহকারী'}-${toBnDigits(String(party.id).padStart(6, '0'))}`}</span>
+                      <span className="text-slate-500 font-medium block">{isCustomer ? 'গ্রাহক আইডি' : 'সরবরাহকারী আইডি'}</span>
+                      <span className="font-bold text-slate-900 block mt-0.5">{party.customerCode || `${isCustomer ? 'গ্রাহক' : 'সরবরাহকারী'}-${toBnDigits(String(party.id).padStart(6, '0'))}`}</span>
                     </div>
 
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'ফার্ম / কনস্ট্রাকশন' : 'ব্যবসার নাম'}</span>
+                      <span className="text-slate-500 font-medium block">ব্যবসার নাম</span>
                       <span className="font-bold text-slate-900 block mt-0.5">{party.businessName || party.name}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'পদবী / ক্যাটাগরি' : isCustomer ? 'গ্রাহকের ধরন' : 'সরবরাহের ধরন'}</span>
-                      <span className="font-bold text-slate-900 block mt-0.5">{party.customerType || (isEngineer ? 'সিভিল ইঞ্জিনিয়ার' : isCustomer ? 'খুচরা গ্রাহক' : 'রড')}</span>
+                      <span className="text-slate-500 font-medium block">{isCustomer ? 'গ্রাহকের ধরন' : 'সরবরাহের ধরন'}</span>
+                      <span className="font-bold text-slate-900 block mt-0.5">{party.customerType || (isCustomer ? 'খুচরা গ্রাহক' : 'রড')}</span>
                     </div>
 
                     <div>
@@ -1651,49 +2016,26 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
 
                   <div className="grid grid-cols-2 gap-y-3.5 text-xs">
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'প্রারম্ভিক কমিশন পাওনা' : 'প্রারম্ভিক বকেয়া'}</span>
+                      <span className="text-slate-500 font-medium block">প্রারম্ভিক বকেয়া</span>
                       <span className="font-bold text-slate-900 block mt-0.5">৳ {party.openingBalance ? toBnDigits(party.openingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })) : '০.০০'}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'মোট অর্জিত কমিশন' : 'কমিশন বা ছাড় (%)'}</span>
-                      <span className="font-bold text-emerald-700 block mt-0.5">{isEngineer ? `৳ ${toBnDigits(engineerTotalCommissionEarned.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}` : (party.discountPercent ? toBnDigits(party.discountPercent) + '%' : '০%')}</span>
+                      <span className="text-slate-500 font-medium block">কমিশন বা ছাড় (%)</span>
+                      <span className="font-bold text-emerald-700 block mt-0.5">{party.discountPercent ? toBnDigits(party.discountPercent) + '%' : '০%'}</span>
                     </div>
 
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'বর্তমান মোট পাওনা' : 'মোট বকেয়া'}</span>
+                      <span className="text-slate-500 font-medium block">মোট বকেয়া</span>
                       <span className="font-black text-rose-600 block mt-0.5">৳ {toBnDigits(totalDue.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'মোট পরিশোধিত কমিশন' : 'টিন বা লাইসেন্স নম্বর'}</span>
-                      <span className="font-bold text-slate-900 block mt-0.5">{isEngineer ? `৳ ${toBnDigits(totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 }))}` : (party.tinNumber || party.nid || '—')}</span>
+                      <span className="text-slate-500 font-medium block">টিন বা লাইসেন্স নম্বর</span>
+                      <span className="font-bold text-slate-900 block mt-0.5">{party.tinNumber || party.nid || '—'}</span>
                     </div>
 
-                    {isEngineer && (
-                      <>
-                        <div className="bg-orange-50/80 p-2.5 rounded-xl border border-orange-200/80 col-span-2">
-                          <span className="text-orange-800 font-bold block text-[11px]">পণ্যভিত্তিক বিক্রয় কমিশন রেট</span>
-                          <div className="flex items-center gap-4 mt-1">
-                            <div>
-                              <span className="text-[10px] text-slate-500 font-medium block">রড কমিশন:</span>
-                              <span className="font-black text-slate-900 text-xs">
-                                ৳ {party.rodCommissionRate ? toBnDigits(party.rodCommissionRate) : '০.০০'} / কেজি
-                              </span>
-                            </div>
-                            <div className="h-6 w-[1px] bg-orange-200"></div>
-                            <div>
-                              <span className="text-[10px] text-slate-500 font-medium block">সিমেন্ট কমিশন:</span>
-                              <span className="font-black text-slate-900 text-xs">
-                                ৳ {party.cementCommissionRate ? toBnDigits(party.cementCommissionRate) : '০.০০'} / বস্তা
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
                     <div>
-                      <span className="text-slate-500 font-medium block">{isEngineer ? 'আইডি / মেম্বারশিপ' : 'বাকি বা ঋণের সীমা'}</span>
-                      <span className="font-bold text-slate-900 block mt-0.5">{isEngineer ? (party.tinNumber || party.nid || '—') : `৳ ${party.creditLimit ? toBnDigits(party.creditLimit.toLocaleString('en-IN', { minimumFractionDigits: 2 })) : '০.০০'}`}</span>
+                      <span className="text-slate-500 font-medium block">বাকি বা ঋণের সীমা</span>
+                      <span className="font-bold text-slate-900 block mt-0.5">৳ {party.creditLimit ? toBnDigits(party.creditLimit.toLocaleString('en-IN', { minimumFractionDigits: 2 })) : '০.০০'}</span>
                     </div>
                     <div>
                       <span className="text-slate-500 font-medium block">পরিশোধের মেয়াদ</span>
@@ -1742,46 +2084,8 @@ export default function PartyProfilePage({ id, type }: { id: string; type: 'cust
                 </CardContent>
               </Card>
 
-              {/* CARD 5: 🏦 ব্যাংক অ্যাকাউন্ট তথ্য (ইঞ্জিনিয়ারদের জন্য) */}
-              {isEngineer && (
-                <Card className="bg-white border border-emerald-200/80 rounded-2xl shadow-xs md:col-span-2">
-                  <CardContent className="p-5 space-y-4">
-                    <div className="flex items-center gap-2 border-b border-emerald-100 pb-3">
-                      <span className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                        <CreditCard className="w-4 h-4" />
-                      </span>
-                      <h3 className="text-sm font-black text-slate-900">
-                        ব্যাংক অ্যাকাউন্ট তথ্য (Bank Account Details)
-                      </h3>
-                    </div>
-
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-y-3.5 gap-x-4 text-xs">
-                      <div>
-                        <span className="text-slate-500 font-medium block">ব্যাংকের নাম</span>
-                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankName || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 font-medium block">শাখার নাম (Branch)</span>
-                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankBranch || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 font-medium block">অ্যাকাউন্ট হোল্ডারের নাম</span>
-                        <span className="font-bold text-slate-900 block mt-0.5">{party.bankAccountName || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 font-medium block">অ্যাকাউন্ট নম্বর</span>
-                        <span className="font-mono font-bold text-slate-900 block mt-0.5">{party.bankAccountNumber || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 font-medium block">রাউটিং নম্বর</span>
-                        <span className="font-mono font-bold text-slate-900 block mt-0.5">{party.routingNumber || '—'}</span>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
             </div>
+            )}
 
             {/* CARD: 📍 কাস্টমারের ডেলিভারি / কনস্ট্রাকশন সাইটসমূহ */}
             {isCustomer && (

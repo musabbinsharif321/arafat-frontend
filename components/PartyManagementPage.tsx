@@ -44,7 +44,8 @@ import {
   Check,
   RefreshCw,
   Landmark,
-  MessageCircle
+  MessageCircle,
+  Banknote
 } from 'lucide-react';
 import { DataImportModal } from '@/components/DataImportModal';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -66,6 +67,13 @@ import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
 import { bn } from 'date-fns/locale';
 import { toEnglishDigits, normalizeForSearch } from '@/lib/bengaliUtils';
+import {
+  parseEngineerNoteMeta,
+  extractInventoryCommissionTemplates,
+  makeCommissionGroupKey,
+  type EngineerCommissionRule,
+  type InventoryCommissionTemplate
+} from '@/lib/engineerCommission';
 
 export const toBnDigits = (val: string | number | undefined | null): string => {
   if (val === undefined || val === null || val === '') return '';
@@ -108,6 +116,7 @@ export interface Party {
   discountPercent?: number;
   rodCommissionRate?: number;
   cementCommissionRate?: number;
+  commissionRules?: EngineerCommissionRule[];
   joinedDate?: string;
   note?: string;
   photoUrl?: string;
@@ -145,6 +154,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isFilterExpanded, setIsFilterExpanded] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [minDue, setMinDue] = useState('');
   const [maxDue, setMaxDue] = useState('');
   const [filterDivision, setFilterDivision] = useState('সব');
@@ -345,6 +355,85 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     routingNumber: ''
   });
 
+  // Brand & Category specific Engineer Commission Rules state (strictly from stock inventory)
+  const [commissionRuleRows, setCommissionRuleRows] = useState<Array<{
+    id: string;
+    productType: 'rod' | 'cement';
+    brand: string;
+    category: string;
+    rate: string;
+  }>>([]);
+  const [inventoryCommissionCatalog, setInventoryCommissionCatalog] = useState<{
+    cementTemplates: InventoryCommissionTemplate[];
+    rodTemplates: InventoryCommissionTemplate[];
+    cementBrands: string[];
+    rodBrands: string[];
+    cementCategories: string[];
+    rodCategories: string[];
+    cementCategoriesByBrand: Record<string, string[]>;
+    rodCategoriesByBrand: Record<string, string[]>;
+  }>({
+    cementTemplates: [],
+    rodTemplates: [],
+    cementBrands: [],
+    rodBrands: [],
+    cementCategories: [],
+    rodCategories: [],
+    cementCategoriesByBrand: {},
+    rodCategoriesByBrand: {},
+  });
+
+  useEffect(() => {
+    if (!isEngineer) return;
+    let active = true;
+    api.inventory.list().then((prods) => {
+      if (!active || !Array.isArray(prods)) return;
+      setInventoryCommissionCatalog(extractInventoryCommissionTemplates(prods));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [isEngineer]);
+
+  const handleAddCommissionRuleRow = (productType: 'rod' | 'cement', brand = '', category = '') => {
+    setCommissionRuleRows(prev => [
+      ...prev,
+      {
+        id: `rule_${productType}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        productType,
+        brand,
+        category,
+        rate: '',
+      },
+    ]);
+  };
+
+  const handlePopulateInventoryCommissionRows = (productType: 'rod' | 'cement') => {
+    const templates = productType === 'cement'
+      ? inventoryCommissionCatalog.cementTemplates
+      : inventoryCommissionCatalog.rodTemplates;
+    if (templates.length === 0) {
+      toast.info(productType === 'cement' ? 'ইনভেন্টরিতে কোনো সিমেন্ট ব্র্যান্ড পাওয়া যায়নি' : 'ইনভেন্টরিতে কোনো রড ব্র্যান্ড পাওয়া যায়নি');
+      return;
+    }
+    setCommissionRuleRows(prev => {
+      const existingKeys = new Set(prev.map(r => makeCommissionGroupKey(r.productType, r.brand, r.category)));
+      const additions = templates
+        .filter(t => !existingKeys.has(t.key))
+        .map((t, idx) => ({
+          id: `inv_${productType}_${Date.now()}_${idx}`,
+          productType,
+          brand: t.brand,
+          category: t.category,
+          rate: '',
+        }));
+      if (additions.length === 0) {
+        toast.info('ইনভেন্টরির সব ব্র্যান্ড ইতিমধ্যে যোগ করা আছে');
+        return prev;
+      }
+      toast.success(`${toBnDigits(additions.length)} টি ${productType === 'cement' ? 'সিমেন্ট' : 'রড'} ব্র্যান্ড/ক্যাটাগরি যোগ হয়েছে`);
+      return [...prev, ...additions];
+    });
+  };
+
   // Cascading Location Helpers
   const selectedDivisionObj = bdLocationData.find(d => d.name === formData.division) || bdLocationData[0];
   const availableDistricts = selectedDivisionObj ? selectedDivisionObj.districts : [];
@@ -386,22 +475,25 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       bankAccountNumber: p.bankAccountNumber || '',
       routingNumber: p.routingNumber || ''
     });
+    setCommissionRuleRows(
+      (p.commissionRules || []).map((r, idx) => ({
+        id: r.id || `edit_rule_${idx}`,
+        productType: r.productType,
+        brand: r.brand || '',
+        category: r.category || '',
+        rate: r.rate > 0 ? String(r.rate) : '',
+      }))
+    );
     setShowFormPortalPwd(false);
     setIsAddOpen(true);
   }, [isCustomer, isEngineer]);
 
   const mapRawPartyToUi = useCallback((p: any): Party => {
-    let rodCommissionRate = 0;
-    let cementCommissionRate = 0;
-    let cleanNote = p.note || '';
-    if (p.note && typeof p.note === 'string' && p.note.trim().startsWith('{')) {
-      try {
-        const parsed = JSON.parse(p.note.split('\n')[0]);
-        rodCommissionRate = Number(parsed.rodCommissionRate || 0);
-        cementCommissionRate = Number(parsed.cementCommissionRate || 0);
-        cleanNote = parsed.userNote !== undefined ? parsed.userNote : (p.note.includes('\n') ? p.note.substring(p.note.indexOf('\n') + 1) : '');
-      } catch {}
-    }
+    const parsedEngMeta = parseEngineerNoteMeta(p.note);
+    const rodCommissionRate = parsedEngMeta.rodCommissionRate;
+    const cementCommissionRate = parsedEngMeta.cementCommissionRate;
+    const commissionRules = parsedEngMeta.commissionRules;
+    const cleanNote = parsedEngMeta.userNote;
 
     const dueAmount = Number(p.total_due !== undefined && p.total_due !== null ? p.total_due : 0);
     const advanceAmount = Number(p.advance_balance || 0);
@@ -430,6 +522,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       discountPercent: Number(p.discount_percent || 0),
       rodCommissionRate,
       cementCommissionRate,
+      commissionRules,
       joinedDate: p.joined_date || '',
       note: cleanNote,
       photoUrl: p.photo_url || '',
@@ -533,6 +626,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       bankAccountNumber: '',
       routingNumber: ''
     });
+    setCommissionRuleRows([]);
     setShowFormPortalPwd(false);
   }, [isEngineer, isCustomer]);
 
@@ -594,8 +688,6 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
       return;
     }
 
-    const rodComm = parseFloat(toEnglishDigits(formData.rodCommissionRate) || '0') || 0;
-    const cementComm = parseFloat(toEnglishDigits(formData.cementCommissionRate) || '0') || 0;
     const rawOpenBal = parseFloat(toEnglishDigits(formData.openingBalance) || '0') || 0;
     const openBal = formData.openingBalanceType === 'advance' ? -Math.abs(rawOpenBal) : Math.abs(rawOpenBal);
     const credLim = parseFloat(toEnglishDigits(formData.creditLimit) || '0') || 0;
@@ -604,9 +696,20 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
     const cleanPhone = toEnglishDigits(formData.phone).replace(/[^0-9]/g, '');
     const cleanAltPhone = formData.altPhone ? toEnglishDigits(formData.altPhone).replace(/[^0-9]/g, '') : undefined;
 
+    const cleanedCommissionRules: EngineerCommissionRule[] = commissionRuleRows
+      .map((r, idx) => ({
+        id: r.id || `rule_${idx}`,
+        productType: r.productType,
+        brand: (r.brand || '').trim(),
+        category: (r.category || '').trim(),
+        rate: parseFloat(toEnglishDigits(r.rate) || '0') || 0,
+      }))
+      .filter((r) => r.rate > 0 && (r.brand !== '' || (r.category || '') !== ''));
+
     const meta = {
-      rodCommissionRate: rodComm,
-      cementCommissionRate: cementComm,
+      rodCommissionRate: 0,
+      cementCommissionRate: 0,
+      commissionRules: cleanedCommissionRules,
       userNote: formData.note || ''
     };
     const notePayload = JSON.stringify(meta) + (formData.note ? `\n${formData.note}` : '');
@@ -727,92 +830,183 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
         <div className="space-y-5 font-bengali pb-10">
         
         {/* 1. TOP TITLE, BREADCRUMB & HEADER ACTIONS */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              {isEngineer ? 'ইঞ্জিনিয়ার' : isCustomer ? 'কাস্টমার' : 'সরবরাহকারী'}
-            </h1>
-            <p className="text-xs text-slate-400 font-medium mt-0.5">
-              হোম &gt; {isEngineer ? 'ইঞ্জিনিয়ার' : isCustomer ? 'কাস্টমার' : 'সরবরাহকারী'}
+        {isEngineer ? (
+          <div className="space-y-1">
+            <p className="text-xs text-slate-400 font-medium sm:hidden">
+              হোম &rsaquo; ইঞ্জিনিয়ার
             </p>
-          </div>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h1 className="text-2xl sm:text-xl font-black sm:font-bold text-slate-900 tracking-tight">
+                  ইঞ্জিনিয়ার
+                </h1>
+                <p className="hidden sm:block text-xs text-slate-400 font-medium mt-0.5">
+                  হোম &gt; ইঞ্জিনিয়ার
+                </p>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {canModifyData && (
-              <Button
-                onClick={handleOpenAdd}
-                className="h-9 px-3.5 sm:px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer sm:order-last"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isEngineer ? 'নতুন ইঞ্জিনিয়ার' : isCustomer ? 'নতুন কাস্টমার' : 'নতুন সরবরাহকারী'}</span>
-              </Button>
-            )}
+              {/* Mobile Engineer Actions: + নতুন ইঞ্জিনিয়ার + ⋮ Menu */}
+              <div className="flex sm:hidden items-center gap-2 relative">
+                {canModifyData && (
+                  <Button
+                    onClick={handleOpenAdd}
+                    className="h-9 px-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-full shadow-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>নতুন ইঞ্জিনিয়ার</span>
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileMoreOpen((v) => !v)}
+                  className="w-9 h-9 rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 flex items-center justify-center shadow-2xs cursor-pointer"
+                  aria-label="আরও অপশন"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+                {mobileMoreOpen && (
+                  <div className="absolute right-0 top-11 z-40 w-44 bg-white border border-slate-200 rounded-2xl shadow-lg p-1.5 space-y-1">
+                    {canModifyData && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMoreOpen(false);
+                          setIsImportOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-orange-700 hover:bg-orange-50 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>এক্সেল ইমপোর্ট</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMobileMoreOpen(false)}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Receipt className="w-3.5 h-3.5" />
+                      <span>রিপোর্ট এক্সপোর্ট</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
-            {isCustomer && (
-              <Link href="/customers/dues">
-                <Button variant="outline" className="h-9 px-3 sm:px-3.5 border-rose-200 text-rose-600 bg-rose-50/50 hover:bg-rose-100/50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer">
-                  <Receipt className="w-3.5 h-3.5 text-rose-600" />
-                  <span>বাকী তালিকা</span>
+              {/* Desktop Engineer Actions */}
+              <div className="hidden sm:flex flex-wrap items-center gap-2.5">
+                <Button variant="outline" className="h-9 px-3.5 border-slate-200 text-blue-600 bg-white hover:bg-slate-50 font-bold text-xs rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer">
+                  <Receipt className="w-3.5 h-3.5 text-blue-600" />
+                  <span>রিপোর্ট এক্সপোর্ট</span>
                 </Button>
-              </Link>
-            )}
-
-            <Button variant="outline" className="h-9 px-3 sm:px-3.5 border-slate-200 text-blue-600 bg-white hover:bg-slate-50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer">
-              <Receipt className="w-3.5 h-3.5 text-blue-600" />
-              <span>রিপোর্ট এক্সপোর্ট</span>
-            </Button>
-
-            {canModifyData && (
-              <Button
-                variant="outline"
-                onClick={() => setIsImportOpen(true)}
-                className="h-9 px-3 sm:px-3.5 border-orange-200 text-orange-700 bg-orange-50/50 hover:bg-orange-100/50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-orange-600" />
-                <span>এক্সেল ইমপোর্ট</span>
-              </Button>
-            )}
+                {canModifyData && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsImportOpen(true)}
+                    className="h-9 px-3.5 border-orange-200 text-orange-700 bg-orange-50/50 hover:bg-orange-100/50 font-bold text-xs rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-orange-600" />
+                    <span>এক্সেল ইমপোর্ট</span>
+                  </Button>
+                )}
+                {canModifyData && (
+                  <Button
+                    onClick={handleOpenAdd}
+                    className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>নতুন ইঞ্জিনিয়ার</span>
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+                {isCustomer ? 'কাস্টমার' : 'সরবরাহকারী'}
+              </h1>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                হোম &gt; {isCustomer ? 'কাস্টমার' : 'সরবরাহকারী'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              {canModifyData && (
+                <Button
+                  onClick={handleOpenAdd}
+                  className="h-9 px-3.5 sm:px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer sm:order-last"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isCustomer ? 'নতুন কাস্টমার' : 'নতুন সরবরাহকারী'}</span>
+                </Button>
+              )}
+
+              {isCustomer && (
+                <Link href="/customers/dues">
+                  <Button variant="outline" className="h-9 px-3 sm:px-3.5 border-rose-200 text-rose-600 bg-rose-50/50 hover:bg-rose-100/50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer">
+                    <Receipt className="w-3.5 h-3.5 text-rose-600" />
+                    <span>বাকী তালিকা</span>
+                  </Button>
+                </Link>
+              )}
+
+              <Button variant="outline" className="h-9 px-3 sm:px-3.5 border-slate-200 text-blue-600 bg-white hover:bg-slate-50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer">
+                <Receipt className="w-3.5 h-3.5 text-blue-600" />
+                <span>রিপোর্ট এক্সপোর্ট</span>
+              </Button>
+
+              {canModifyData && (
+                <Button
+                  variant="outline"
+                  onClick={() => setIsImportOpen(true)}
+                  className="h-9 px-3 sm:px-3.5 border-orange-200 text-orange-700 bg-orange-50/50 hover:bg-orange-100/50 font-bold text-xs rounded-xl sm:rounded-md shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-orange-600" />
+                  <span>এক্সেল ইমপোর্ট</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* 2. 4 TOP METRIC CARDS */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           
           {/* CARD 1: সর্বমোট কাস্টমার/সরবরাহকারী/ইঞ্জিনিয়ার */}
-          <div className="bg-white border border-blue-100 rounded-2xl sm:rounded-md p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-md bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
+          <div className="bg-white border border-slate-200/80 sm:border-blue-100 rounded-2xl sm:rounded-md p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full sm:rounded-md bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
               <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
               <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'সর্বমোট ইঞ্জিনিয়ার' : isCustomer ? 'সর্বমোট কাস্টমার' : 'সর্বমোট সরবরাহকারী'}</p>
               <p className="text-base sm:text-xl font-black text-slate-900 mt-0.5 truncate">
-                {toBnDigits(totalPartyCount)} <span className="text-[11px] sm:text-xs font-medium text-slate-500">জন</span>
+                {toBnDigits(totalPartyCount)} <span className="text-xs font-bold text-slate-700 sm:font-medium sm:text-slate-500">জন</span>
               </p>
               <p className="hidden sm:block text-[10px] text-slate-400 font-medium mt-0.5">{isEngineer ? 'তালিকাভুক্ত ইঞ্জিনিয়ার' : isCustomer ? 'সকল কাস্টমারের সংখ্যা' : 'সকল সরবরাহকারীর সংখ্যা'}</p>
             </div>
           </div>
 
           {/* CARD 2: সক্রিয় কাস্টমার/সরবরাহকারী/প্রজেক্ট */}
-          <div className="bg-white border border-emerald-100 rounded-2xl sm:rounded-md p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+          <div className="bg-white border border-slate-200/80 sm:border-emerald-100 rounded-2xl sm:rounded-md p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full sm:rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
               <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'সক্রিয় প্রজেক্ট / সাইট' : isCustomer ? 'সক্রিয় কাস্টমার' : 'সক্রিয় সরবরাহকারী'}</p>
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'সক্রিয় প্রজেক্ট' : isCustomer ? 'সক্রিয় কাস্টমার' : 'সক্রিয় সরবরাহকারী'}</p>
               <p className="text-base sm:text-xl font-black text-slate-900 mt-0.5 truncate">
-                {toBnDigits(totalPartyCount)} <span className="text-[11px] sm:text-xs font-medium text-slate-500">{isEngineer ? 'টি' : 'জন'}</span>
+                {toBnDigits(totalPartyCount)} <span className="text-xs font-bold text-slate-700 sm:font-medium sm:text-slate-500">{isEngineer ? 'টি' : 'জন'}</span>
               </p>
               <p className="hidden sm:block text-[10px] text-slate-400 font-medium mt-0.5">{isEngineer ? 'চলমান কনস্ট্রাকশন' : 'লেনদেন করেছেন'}</p>
             </div>
           </div>
 
           {/* CARD 3: মোট বাকি/পাওনা */}
-          <div className="bg-white border border-amber-100 rounded-2xl sm:rounded-md p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-md bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0 font-bold text-base sm:text-lg">
+          <div className="bg-white border border-slate-200/80 sm:border-amber-100 rounded-2xl sm:rounded-md p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full sm:rounded-md bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0 font-bold text-base sm:text-lg">
               ৳
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'মোট কমিশন / পাওনা' : 'মোট বাকি'}</p>
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'মোট পাওনা' : 'মোট বাকি'}</p>
               <p className="text-base sm:text-xl font-black text-rose-600 mt-0.5 truncate">
                 ৳ {toBnDigits(totalDue.toLocaleString('en-IN'))}
               </p>
@@ -821,13 +1015,13 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
           </div>
 
           {/* CARD 4: মোট অগ্রিম জমা */}
-          <div className="bg-white border border-emerald-100 rounded-2xl sm:rounded-md p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+          <div className="bg-white border border-slate-200/80 sm:border-emerald-100 rounded-2xl sm:rounded-md p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full sm:rounded-md bg-teal-50 text-teal-600 flex items-center justify-center flex-shrink-0">
               <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'মোট অগ্রিম কমিশন' : 'মোট অগ্রিম জমা'}</p>
-              <p className="text-base sm:text-xl font-black text-emerald-600 mt-0.5 truncate">
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{isEngineer ? 'অগ্রিম কমিশন' : 'মোট অগ্রিম জমা'}</p>
+              <p className="text-base sm:text-xl font-black text-teal-600 mt-0.5 truncate">
                 ৳ {toBnDigits(totalAdvance.toLocaleString('en-IN'))}
               </p>
               <p className="hidden sm:block text-[10px] text-slate-400 font-medium mt-0.5">গ্রাহকদের অগ্রিম জমার পরিমাণ</p>
@@ -836,13 +1030,131 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
 
         </div>
 
-        {/* COMPACT & EFFICIENT FILTER CARD */}
-        <Card className="border border-slate-200/80 shadow-xs rounded-md bg-white p-4 font-bengali space-y-3">
+        {/* MOBILE-FIRST SEARCH & PILLS FOR ENGINEER */}
+        {isEngineer && (
+          <div className="sm:hidden space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <Input
+                  placeholder="ইঞ্জিনিয়ার খুঁজুন (নাম, পদবী, ফোন)..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="pl-10 h-11 rounded-2xl bg-white border-slate-200 text-xs font-semibold text-slate-900 shadow-2xs placeholder:text-slate-400"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFilterExpanded((v) => !v)}
+                className={cn(
+                  'w-11 h-11 rounded-2xl border flex items-center justify-center shadow-2xs transition cursor-pointer shrink-0',
+                  isFilterExpanded
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-slate-200 text-slate-600'
+                )}
+                aria-label="ফিল্টার"
+              >
+                <Filter className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {[
+                { id: 'সব', label: `সব (${toBnDigits(totalPartyCount)})` },
+                { id: 'বকেয়া আছে', label: `পাওনা আছে${filterDue === 'সব' ? ` (${toBnDigits(parties.filter(p => (p.totalDue || 0) > 0).length)})` : ''}` },
+                { id: 'পরিশোধিত', label: `পরিশোধিত${filterDue === 'সব' ? ` (${toBnDigits(parties.filter(p => (p.totalDue || 0) <= 0).length)})` : ''}` },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setFilterDue(pill.id)}
+                  className={cn(
+                    'px-4 py-1.5 rounded-full text-xs font-bold transition-all border whitespace-nowrap cursor-pointer',
+                    filterDue === pill.id
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            {isFilterExpanded && (
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-2xs space-y-3">
+                <BengaliDateRangePicker
+                  startDate={startDate}
+                  endDate={endDate}
+                  onChange={(start, end) => {
+                    setStartDate(start);
+                    setEndDate(end);
+                  }}
+                  placeholder="যোগদানের তারিখ ফিল্টার"
+                  compact={false}
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-600">পদবী</Label>
+                    <Select value={filterType} onValueChange={(val) => setFilterType(val || 'সব')}>
+                      <SelectTrigger className="w-full h-9 bg-slate-50 border-slate-200 rounded-xl text-xs font-bold">
+                        <SelectValue placeholder="সকল পদবী" />
+                      </SelectTrigger>
+                      <SelectContent className="font-bengali text-xs font-bold">
+                        <SelectItem value="সব">সকল পদবী</SelectItem>
+                        <SelectItem value="সিভিল ইঞ্জিনিয়ার">সিভিল ইঞ্জিনিয়ার</SelectItem>
+                        <SelectItem value="স্ট্রাকচারাল ইঞ্জিনিয়ার">স্ট্রাকচারাল ইঞ্জিনিয়ার</SelectItem>
+                        <SelectItem value="ডিপ্লোমা ইঞ্জিনিয়ার">ডিপ্লোমা ইঞ্জিনিয়ার</SelectItem>
+                        <SelectItem value="আর্কিটেক্ট">আর্কিটেক্ট</SelectItem>
+                        <SelectItem value="কন্ট্রাকটর">কন্ট্রাকটর</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-600">বিভাগ</Label>
+                    <Select value={filterDivision} onValueChange={(val) => setFilterDivision(val || 'সব')}>
+                      <SelectTrigger className="w-full h-9 bg-slate-50 border-slate-200 rounded-xl text-xs font-bold">
+                        <SelectValue placeholder="সকল বিভাগ" />
+                      </SelectTrigger>
+                      <SelectContent className="font-bengali text-xs font-bold">
+                        <SelectItem value="সব">সকল বিভাগ</SelectItem>
+                        {Object.keys(bdLocationData).map((div) => (
+                          <SelectItem key={div} value={div}>{div}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                {(search || startDate || endDate || filterType !== 'সব' || filterDue !== 'সব' || minDue || maxDue || filterDivision !== 'সব') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleResetFilters}
+                    className="w-full h-9 rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> ফিল্টার রিসেট করুন
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* COMPACT & EFFICIENT FILTER CARD (Desktop for Engineer, All sizes for Customer/Supplier) */}
+        <Card className={cn('border border-slate-200/80 shadow-xs rounded-2xl sm:rounded-md bg-white p-3 sm:p-4 font-bengali space-y-3', isEngineer && 'hidden sm:block')}>
           {/* Top Row: Search + Date Range + Status Quick Pills + More Filter Toggle */}
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
             
             {/* Unified Search Box */}
-            <div className="relative flex-1 min-w-[240px]">
+            <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <Input
                 placeholder={isEngineer ? "ইঞ্জিনিয়ারের নাম, পদবী, মোবাইল, ফার্ম বা কাজের এলাকা দিয়ে খুঁজুন..." : isCustomer ? "কাস্টমার নাম, মোবাইল, বা ইমেইল দিয়ে খুঁজুন..." : "কোম্পানি বা সরবরাহকারীর নাম, ফোন দিয়ে খুঁজুন..."}
@@ -1007,9 +1319,9 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
           /* CARD GRID VIEW */
           <div className="space-y-4">
             {loading ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <div key={n} className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-3 animate-pulse max-w-[320px] w-full">
+                  <div key={n} className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs space-y-3 animate-pulse w-full">
                     <div className="flex items-center gap-3">
                       <div className="w-11 h-11 rounded-xl bg-slate-200" />
                       <div className="flex-1 space-y-2">
@@ -1045,7 +1357,7 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                 )}
               </Card>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
                 {paginatedParties.map((p) => {
                   const isWholesale = p.customerType === 'পাইকারি গ্রাহক';
                   const isContractor = p.customerType === 'কন্ট্রাকটর';
@@ -1054,23 +1366,29 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                   const profileRoute = isEngineer ? `/engineers/${p.id}` : isCustomer ? `/customers/${p.id}` : `/suppliers/${p.id}`;
 
                   if (isEngineer) {
-                    const hasCommission = (p.rodCommissionRate || 0) > 0 || (p.cementCommissionRate || 0) > 0;
+                    const hasCommission = (p.rodCommissionRate || 0) > 0 || (p.cementCommissionRate || 0) > 0 || (p.commissionRules && p.commissionRules.length > 0);
+                    const dueAmt = Number(p.totalDue || 0);
+                    const hasDue = dueAmt > 0;
+                    const locText = [p.district, p.division].filter(Boolean)[0] || p.thana || '';
+                    const rateSummaryText =
+                      p.commissionRules && p.commissionRules.length > 0
+                        ? `${toBnDigits(p.commissionRules.length)}টি ব্র্যান্ড নির্ধারিত`
+                        : hasCommission
+                        ? 'নির্ধারিত'
+                        : 'নির্ধারিত নয়';
 
                     return (
                       <div
                         key={p.id}
                         onClick={() => router.push(profileRoute)}
-                        className="group relative bg-white border border-slate-200/90 hover:border-blue-500 rounded-2xl p-4 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between cursor-pointer overflow-hidden w-full max-w-[320px]"
+                        className="group relative bg-white border border-slate-200/80 hover:border-blue-400 rounded-2xl p-4 shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between cursor-pointer overflow-hidden w-full"
                       >
-                        {/* Sleek Top Accent Line */}
-                        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500" />
-
-                        <div className="space-y-3">
-                          {/* Header: Avatar, Name, Role & Action Menu */}
+                        <div className="space-y-3.5">
+                          {/* Header: Circular Dark Avatar + Name/Subtitle + Status Pill */}
                           <div className="flex items-start justify-between gap-2.5">
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0">
                               <div className="relative shrink-0">
-                                <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-slate-900 to-blue-900 text-white font-bold text-sm flex items-center justify-center border border-slate-200/80 shadow-2xs overflow-hidden">
+                                <div className="w-11 h-11 rounded-full bg-[#0b172a] text-white font-black text-base flex items-center justify-center overflow-hidden">
                                   {p.photoUrl ? (
                                     /* eslint-disable-next-line @next/next/no-img-element */
                                     <img src={p.photoUrl} alt={p.name} className="w-full h-full object-cover" />
@@ -1078,117 +1396,114 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                                     <span>{p.name?.charAt(0) || 'ই'}</span>
                                   )}
                                 </div>
-                                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" title="সক্রিয়" />
+                                <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" title="সক্রিয়" />
                               </div>
 
                               <div className="min-w-0">
-                                <h3 className="font-black text-slate-900 text-sm tracking-tight truncate group-hover:text-blue-600 transition-colors">
+                                <h3 className="font-black text-slate-900 text-[15px] leading-tight truncate group-hover:text-blue-600 transition-colors">
                                   {p.name}
                                 </h3>
-                                <p className="text-[11px] text-slate-500 font-medium truncate flex items-center gap-1 mt-0.5">
-                                  <span className="inline-block px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-100">
-                                    {engRole}
-                                  </span>
-                                  {p.businessName && (
-                                    <span className="truncate text-slate-400">• {p.businessName}</span>
-                                  )}
+                                <p className="text-xs text-slate-500 font-medium truncate mt-0.5">
+                                  {engRole}{locText ? ` • ${locText}` : ''}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-                              <TableRowActionMenu
-                                onView={() => router.push(profileRoute)}
-                                onEdit={() => openEdit(p)}
-                                onDelete={() => handleDelete(p.id)}
-                                canEdit={canModifyData}
-                                canDelete={canModifyData}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Contact Info: Phone & Location */}
-                          <div className="flex items-center justify-between gap-2 text-xs bg-slate-50/80 rounded-xl px-3 py-2 border border-slate-100">
-                            <a
-                              href={`tel:${p.phone}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="font-bold text-slate-700 hover:text-blue-600 flex items-center gap-1.5 transition-colors truncate"
-                              title="ফোন কল করুন"
-                            >
-                              <Phone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                              <span className="tracking-wide">{toBnDigits(p.phone)}</span>
-                            </a>
-
-                            {(p.district || p.thana || p.address) && (
-                              <span className="text-[11px] text-slate-500 font-medium truncate max-w-[140px] text-right flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                                {[p.thana, p.district].filter(Boolean).join(', ') || p.address}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap',
+                                  hasDue
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200/70'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'w-1.5 h-1.5 rounded-full',
+                                    hasDue ? 'bg-amber-500' : 'bg-emerald-500'
+                                  )}
+                                />
+                                {hasDue ? 'পাওনা রয়েছে' : 'পরিশোধিত'}
                               </span>
-                            )}
-                          </div>
-
-                          {/* Commission Rates (Compact Pill) */}
-                          {hasCommission && (
-                            <div className="flex items-center justify-between gap-2 text-[11px] bg-blue-50/50 rounded-lg px-2.5 py-1.5 border border-blue-100/80">
-                              <span className="text-slate-500 font-medium">কমিশন রেট:</span>
-                              <div className="flex items-center gap-2 font-bold text-blue-800">
-                                {p.rodCommissionRate ? <span>রড: ৳{toBnDigits(p.rodCommissionRate)}/কেজি</span> : null}
-                                {p.rodCommissionRate && p.cementCommissionRate ? <span className="text-blue-300">|</span> : null}
-                                {p.cementCommissionRate ? <span>সিমেন্ট: ৳{toBnDigits(p.cementCommissionRate)}/বস্তা</span> : null}
+                              <div className="hidden sm:block" onClick={(e) => e.stopPropagation()}>
+                                <TableRowActionMenu
+                                  onView={() => router.push(profileRoute)}
+                                  onEdit={() => openEdit(p)}
+                                  onDelete={() => handleDelete(p.id)}
+                                  canEdit={canModifyData}
+                                  canDelete={canModifyData}
+                                />
                               </div>
                             </div>
-                          )}
+                          </div>
 
-                          {/* Financial Balance Summary (Clean & Standard) */}
-                          <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 flex items-center justify-between">
-                            <div>
-                              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                                মোট কমিশন পাওনা
-                              </p>
-                              <p className="text-base font-black text-emerald-700 mt-0.5">
-                                ৳ {toBnDigits((p.totalDue || 0).toLocaleString('en-IN'))}
+                          {/* 2-Column Clean Gray Info Strip (কমিশন পাওনা | কমিশন রেট) */}
+                          <div className="bg-slate-50/90 rounded-xl px-3.5 py-2.5 border border-slate-100 grid grid-cols-2 divide-x divide-slate-200/80">
+                            <div className="pr-3 min-w-0">
+                              <p className="text-[11px] font-medium text-slate-500 truncate">কমিশন পাওনা</p>
+                              <p className="text-sm font-black text-slate-900 mt-0.5 truncate">
+                                ৳ {toBnDigits(dueAmt.toLocaleString('en-IN'))}
                               </p>
                             </div>
-
-                            <span className={cn(
-                              "text-[10px] font-bold px-2 py-0.5 rounded-md border",
-                              (p.totalDue || 0) > 0
-                                ? "bg-emerald-100/70 text-emerald-800 border-emerald-300"
-                                : "bg-slate-200/60 text-slate-600 border-slate-300"
-                            )}>
-                              {(p.totalDue || 0) > 0 ? 'পাওনা রয়েছে' : 'পরিশোধিত'}
-                            </span>
+                            <div className="pl-3 min-w-0">
+                              <p className="text-[11px] font-medium text-slate-500 truncate">কমিশন রেট</p>
+                              <p className="text-sm font-black text-slate-900 mt-0.5 truncate">
+                                {rateSummaryText}
+                              </p>
+                            </div>
                           </div>
                         </div>
 
-                        {/* Card Footer: View Details & Call Action */}
-                        <div className="pt-3 mt-3 border-t border-slate-100 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            type="button"
-                            onClick={() => router.push(profileRoute)}
-                            variant="outline"
-                            className="flex-1 h-8.5 text-xs font-bold text-blue-700 bg-blue-50/60 hover:bg-blue-600 hover:text-white border-blue-200 rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <span>প্রোফাইল ও হিসাব</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </Button>
+                        {/* Card Footer Actions */}
+                        <div className="pt-3.5 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                          {hasDue && canModifyData ? (
+                            <>
+                              <Button
+                                type="button"
+                                onClick={() => router.push(`/transactions?type=expense&action=create&party=${p.id}&party_type=engineer`)}
+                                className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Banknote className="w-4 h-4" />
+                                <span>কমিশন দিন</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                onClick={() => router.push(profileRoute)}
+                                variant="outline"
+                                className="flex-1 h-10 text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border-slate-200 rounded-xl flex items-center justify-center cursor-pointer"
+                              >
+                                প্রোফাইল
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="button"
+                              onClick={() => router.push(profileRoute)}
+                              variant="outline"
+                              className="flex-1 h-10 text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border-slate-200 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <span>প্রোফাইল ও হিসাব</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
 
                           <a
                             href={`tel:${p.phone}`}
-                            className="h-8.5 w-8.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-slate-700 hover:text-blue-600 flex items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer"
+                            className="h-10 w-10 rounded-xl border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50 text-blue-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                             title="ফোন কল করুন"
                           >
-                            <Phone className="w-3.5 h-3.5" />
+                            <Phone className="w-4 h-4" />
                           </a>
 
                           {canModifyData && (
                             <button
                               type="button"
                               onClick={() => openPortalPasswordModal(p)}
-                              className="h-8.5 w-8.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 flex items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer"
+                              className="hidden sm:flex h-10 w-10 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 items-center justify-center transition-colors shadow-2xs shrink-0 cursor-pointer"
                               title="পোর্টাল লগইন পাসওয়ার্ড সেট করুন"
                             >
-                              <KeyRound className="w-3.5 h-3.5" />
+                              <KeyRound className="w-4 h-4" />
                             </button>
                           )}
 
@@ -1681,10 +1996,13 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
                                 )}>
                                   {engRole}
                                 </span>
-                                {((p.rodCommissionRate || 0) > 0 || (p.cementCommissionRate || 0) > 0) && (
+                                {((p.rodCommissionRate || 0) > 0 || (p.cementCommissionRate || 0) > 0 || (p.commissionRules && p.commissionRules.length > 0)) && (
                                   <div className="text-[10px] text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-flex flex-wrap gap-1">
                                     {p.rodCommissionRate ? <span>রড: ৳{toBnDigits(p.rodCommissionRate)}/কেজি</span> : null}
                                     {p.cementCommissionRate ? <span>সিমেন্ট: ৳{toBnDigits(p.cementCommissionRate)}/বস্তা</span> : null}
+                                    {p.commissionRules && p.commissionRules.length > 0 ? (
+                                      <span className="text-orange-700">• {toBnDigits(p.commissionRules.length)} ব্র্যান্ড রেট</span>
+                                    ) : null}
                                   </div>
                                 )}
                               </div>
@@ -2387,63 +2705,263 @@ export default function PartyManagementPage({ type }: PartyManagementPageProps) 
 
                     {/* Engineer Specific Rod & Cement Commission Per-Unit Inputs */}
                     {isEngineer && (
-                      <div className="p-4 bg-orange-50/80 border border-orange-200 rounded-2xl space-y-3">
+                      <div className="p-4 bg-orange-50/80 border border-orange-200 rounded-2xl space-y-4">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center font-bold text-base shrink-0">
                             👷‍♂️
                           </div>
                           <div>
-                            <h4 className="text-xs font-black text-orange-950">পণ্যভিত্তিক বিক্রয় কমিশন রেট (রড ও সিমেন্ট)</h4>
+                            <h4 className="text-xs font-black text-orange-950">পণ্যভিত্তিক বিক্রয় কমিশন রেট (ব্র্যান্ড ও ক্যাটাগরি অনুযায়ী)</h4>
                             <p className="text-[11px] text-orange-700 font-semibold">
-                              চালান/ইনভয়েস তৈরির সময় কাস্টমার যত কেজি রড বা যত বস্তা সিমেন্ট নিবে, সেই পরিমাণের উপর স্বয়ংক্রিয়ভাবে কমিশন হিসাব হবে।
+                              প্রতিটি সিমেন্ট ও রডের ব্র্যান্ড এবং ক্যাটাগরির জন্য আলাদা আলাদা কমিশন রেট নির্ধারণ করে দিন।
                             </p>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                          {/* Rod Commission (Per KG) */}
-                          <div className="space-y-1.5 bg-white p-3.5 rounded-xl border border-orange-200/80 shadow-2xs">
-                            <Label className="text-xs font-black text-slate-800 flex items-center justify-between">
-                              <span>রড কমিশন রেট <span className="text-orange-600 font-bold">(প্রতি কেজি)</span></span>
-                              <span className="text-[10px] bg-orange-100 text-orange-800 px-1.5 py-0.5 rounded font-bold">৳ / কেজি</span>
-                            </Label>
-                            <div className="relative">
-                              <Input
-                                type="text"
-                                inputMode="decimal"
-                                value={formData.rodCommissionRate ?? ''}
-                                onChange={(e) => setFormData({ ...formData, rodCommissionRate: e.target.value })}
-                                placeholder=""
-                                className="rounded-lg h-10 bg-slate-50 border-orange-200 font-black text-slate-900 text-sm pl-7"
-                              />
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-black text-xs">৳</span>
+                        {/* Brand & Category Specific Cement Rates (Strictly from Stock) */}
+                        <div className="bg-white rounded-xl border border-sky-200 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <h5 className="text-xs font-black text-sky-950">🧱 স্টকের সিমেন্ট ব্র্যান্ড ও ক্যাটাগরি রেট (৳ / বস্তা)</h5>
+                              <p className="text-[10px] text-slate-500 font-medium">আপনার স্টকে থাকা সিমেন্ট ব্র্যান্ড ও ক্যাটাগরি অনুযায়ী আলাদা কমিশন নির্ধারণ করুন</p>
                             </div>
-                            <p className="text-[10px] text-slate-500 font-medium">
-                              ১ টন রড বিক্রি হলে কমিশন হবে: <strong className="text-orange-700 font-bold font-mono">৳ {(Number(toEnglishDigits(formData.rodCommissionRate) || 0) * 1000).toLocaleString('en-IN')}</strong>
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handlePopulateInventoryCommissionRows('cement')}
+                                className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-bold transition-colors cursor-pointer"
+                              >
+                                স্টক থেকে সব লোড
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddCommissionRuleRow('cement')}
+                                disabled={inventoryCommissionCatalog.cementBrands.length === 0}
+                                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" /> যোগ করুন
+                              </button>
+                            </div>
                           </div>
 
-                          {/* Cement Commission (Per Bag) */}
-                          <div className="space-y-1.5 bg-white p-3.5 rounded-xl border border-orange-200/80 shadow-2xs">
-                            <Label className="text-xs font-black text-slate-800 flex items-center justify-between">
-                              <span>সিমেন্ট কমিশন রেট <span className="text-orange-600 font-bold">(প্রতি বস্তা)</span></span>
-                              <span className="text-[10px] bg-orange-100 text-orange-800 px-1.5 py-0.5 rounded font-bold">৳ / বস্তা</span>
-                            </Label>
-                            <div className="relative">
-                              <Input
-                                type="text"
-                                inputMode="decimal"
-                                value={formData.cementCommissionRate ?? ''}
-                                onChange={(e) => setFormData({ ...formData, cementCommissionRate: e.target.value })}
-                                placeholder=""
-                                className="rounded-lg h-10 bg-slate-50 border-orange-200 font-black text-slate-900 text-sm pl-7"
-                              />
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-black text-xs">৳</span>
-                            </div>
-                            <p className="text-[10px] text-slate-500 font-medium">
-                              ১০০ বস্তা সিমেন্ট বিক্রি হলে কমিশন হবে: <strong className="text-orange-700 font-bold font-mono">৳ {(Number(formData.cementCommissionRate || 0) * 100).toLocaleString('en-IN')}</strong>
+                          {inventoryCommissionCatalog.cementBrands.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                              স্টকে এখনো কোনো সিমেন্ট পণ্য যোগ করা নেই
                             </p>
+                          ) : commissionRuleRows.filter(r => r.productType === 'cement').length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                              কোনো সিমেন্ট রেট যোগ করা হয়নি — &quot;স্টক থেকে সব লোড&quot; বা &quot;+ যোগ করুন&quot; ক্লিক করুন
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {commissionRuleRows.filter(r => r.productType === 'cement').map((row) => {
+                                const cementBrandOptions = Array.from(new Set([
+                                  ...inventoryCommissionCatalog.cementBrands,
+                                  ...(row.brand ? [row.brand] : [])
+                                ]));
+                                const brandSpecificCats = row.brand && inventoryCommissionCatalog.cementCategoriesByBrand[row.brand]
+                                  ? inventoryCommissionCatalog.cementCategoriesByBrand[row.brand]
+                                  : inventoryCommissionCatalog.cementCategories;
+                                const cementCatOptions = Array.from(new Set([
+                                  ...brandSpecificCats,
+                                  ...(row.category ? [row.category] : [])
+                                ]));
+                                return (
+                                  <div key={row.id} className="grid grid-cols-12 gap-2 items-center bg-sky-50/40 p-2 rounded-lg border border-sky-100">
+                                    <div className="col-span-5">
+                                      <Select
+                                        value={row.brand || '__none__'}
+                                        onValueChange={(val) => {
+                                          const nextBrand = val === '__none__' ? '' : (val || '');
+                                          const validCats = nextBrand ? (inventoryCommissionCatalog.cementCategoriesByBrand[nextBrand] || []) : inventoryCommissionCatalog.cementCategories;
+                                          setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? {
+                                            ...r,
+                                            brand: nextBrand,
+                                            category: validCats.includes(r.category) ? r.category : (validCats.length === 1 ? validCats[0] : '')
+                                          } : r));
+                                        }}
+                                      >
+                                        <SelectTrigger className="h-9 text-xs font-bold bg-white border-sky-200 rounded-lg w-full">
+                                          <span className="truncate text-left flex-1">
+                                            {row.brand || 'স্টকের সিমেন্ট ব্র্যান্ড বাছুন'}
+                                          </span>
+                                        </SelectTrigger>
+                                        <SelectContent className="font-bengali bg-white z-[120] max-h-60">
+                                          {cementBrandOptions.map(b => (
+                                            <SelectItem key={b} value={b}>{b}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                    <div className="col-span-3">
+                                      <Select
+                                        value={row.category || '__all__'}
+                                        onValueChange={(val) => {
+                                          setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? { ...r, category: val === '__all__' ? '' : (val || '') } : r));
+                                        }}
+                                      >
+                                        <SelectTrigger className="h-9 text-xs font-semibold bg-white border-sky-200 rounded-lg w-full">
+                                          <span className="truncate text-left flex-1">
+                                            {row.category || 'সব ক্যাটাগরি'}
+                                          </span>
+                                        </SelectTrigger>
+                                        <SelectContent className="font-bengali bg-white z-[120] max-h-60">
+                                          <SelectItem value="__all__">সব ক্যাটাগরি</SelectItem>
+                                          {cementCatOptions.map(c => (
+                                            <SelectItem key={c} value={c}>{c}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                    <div className="col-span-3 relative">
+                                      <Input
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={row.rate}
+                                        onChange={(e) => setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? { ...r, rate: e.target.value } : r))}
+                                        placeholder="০.০০"
+                                        className="h-9 text-xs font-black text-emerald-700 bg-white border-sky-200 rounded-lg pl-6"
+                                      />
+                                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-400">৳</span>
+                                    </div>
+                                    <div className="col-span-1 flex justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setCommissionRuleRows(prev => prev.filter(r => r.id !== row.id))}
+                                        className="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                                        title="মুছে ফেলুন"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Brand & Category Specific Rod Rates (Strictly from Stock) */}
+                        <div className="bg-white rounded-xl border border-amber-200 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <h5 className="text-xs font-black text-amber-950">🏗️ স্টকের রড ব্র্যান্ড ও ক্যাটাগরি রেট (৳ / কেজি)</h5>
+                              <p className="text-[10px] text-slate-500 font-medium">আপনার স্টকে থাকা রড ব্র্যান্ড ও সাইজ/ক্যাটাগরি অনুযায়ী আলাদা কমিশন নির্ধারণ করুন</p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handlePopulateInventoryCommissionRows('rod')}
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold transition-colors cursor-pointer"
+                              >
+                                স্টক থেকে সব লোড
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddCommissionRuleRow('rod')}
+                                disabled={inventoryCommissionCatalog.rodBrands.length === 0}
+                                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" /> যোগ করুন
+                              </button>
+                            </div>
                           </div>
+
+                          {inventoryCommissionCatalog.rodBrands.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                              স্টকে এখনো কোনো রড পণ্য যোগ করা নেই
+                            </p>
+                          ) : commissionRuleRows.filter(r => r.productType === 'rod').length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-2 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                              কোনো রড রেট যোগ করা হয়নি — &quot;স্টক থেকে সব লোড&quot; বা &quot;+ যোগ করুন&quot; ক্লিক করুন
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {commissionRuleRows.filter(r => r.productType === 'rod').map((row) => {
+                                const rodBrandOptions = Array.from(new Set([
+                                  ...inventoryCommissionCatalog.rodBrands,
+                                  ...(row.brand ? [row.brand] : [])
+                                ]));
+                                const brandSpecificCats = row.brand && inventoryCommissionCatalog.rodCategoriesByBrand[row.brand]
+                                  ? inventoryCommissionCatalog.rodCategoriesByBrand[row.brand]
+                                  : inventoryCommissionCatalog.rodCategories;
+                                const rodCatOptions = Array.from(new Set([
+                                  ...brandSpecificCats,
+                                  ...(row.category ? [row.category] : [])
+                                ]));
+                                return (
+                                  <div key={row.id} className="grid grid-cols-12 gap-2 items-center bg-amber-50/40 p-2 rounded-lg border border-amber-100">
+                                    <div className="col-span-5">
+                                      <Select
+                                        value={row.brand || '__none__'}
+                                        onValueChange={(val) => {
+                                          const nextBrand = val === '__none__' ? '' : (val || '');
+                                          const validCats = nextBrand ? (inventoryCommissionCatalog.rodCategoriesByBrand[nextBrand] || []) : inventoryCommissionCatalog.rodCategories;
+                                          setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? {
+                                            ...r,
+                                            brand: nextBrand,
+                                            category: validCats.includes(r.category) ? r.category : ''
+                                          } : r));
+                                        }}
+                                      >
+                                        <SelectTrigger className="h-9 text-xs font-bold bg-white border-amber-200 rounded-lg w-full">
+                                          <span className="truncate text-left flex-1">
+                                            {row.brand || 'স্টকের রড ব্র্যান্ড বাছুন'}
+                                          </span>
+                                        </SelectTrigger>
+                                        <SelectContent className="font-bengali bg-white z-[120] max-h-60">
+                                          {rodBrandOptions.map(b => (
+                                            <SelectItem key={b} value={b}>{b}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                    <div className="col-span-3">
+                                      <Select
+                                        value={row.category || '__all__'}
+                                        onValueChange={(val) => {
+                                          setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? { ...r, category: val === '__all__' ? '' : (val || '') } : r));
+                                        }}
+                                      >
+                                        <SelectTrigger className="h-9 text-xs font-semibold bg-white border-amber-200 rounded-lg w-full">
+                                          <span className="truncate text-left flex-1">
+                                            {row.category || 'সব সাইজ / ক্যাটাগরি'}
+                                          </span>
+                                        </SelectTrigger>
+                                        <SelectContent className="font-bengali bg-white z-[120] max-h-60">
+                                          <SelectItem value="__all__">সব সাইজ / ক্যাটাগরি</SelectItem>
+                                          {rodCatOptions.map(c => (
+                                            <SelectItem key={c} value={c}>{c}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                    <div className="col-span-3 relative">
+                                      <Input
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={row.rate}
+                                        onChange={(e) => setCommissionRuleRows(prev => prev.map(r => r.id === row.id ? { ...r, rate: e.target.value } : r))}
+                                        placeholder="০.০০"
+                                        className="h-9 text-xs font-black text-emerald-700 bg-white border-amber-200 rounded-lg pl-6"
+                                      />
+                                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-400">৳</span>
+                                    </div>
+                                    <div className="col-span-1 flex justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setCommissionRuleRows(prev => prev.filter(r => r.id !== row.id))}
+                                        className="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                                        title="মুছে ফেলুন"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}

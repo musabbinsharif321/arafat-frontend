@@ -258,7 +258,6 @@ const APP_SECTIONS: AppSection[] = [
         icon: Settings,
         iconBg: 'bg-slate-200/80',
         iconColor: 'text-slate-700',
-        adminOnly: true,
       },
     ],
   },

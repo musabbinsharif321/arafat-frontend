@@ -734,14 +734,14 @@ export default function PurchasesPage() {
       try {
         const stats = await api.dashboard.getStats();
         const availCash = stats.totalCash || 0;
-        const isSelectedBankCheck = paymentMethod === 'BankToBank' || paymentMethod === 'Cheque';
+        const isSelectedBankCheck = paymentMethod === 'Bank' || paymentMethod === 'BankToBank' || paymentMethod === 'Cheque';
         const extraCashCosts = (shippingPayer === 'shop' ? finalShippingPaid : 0) + (laborPayer === 'shop' ? finalLaborPaid : 0);
 
         let origCashAlreadyOut = 0;
         let origBankAlreadyOut = 0;
         if (origPur && origPur.status !== 'pending' && origPur.status !== 'draft' && origPur.status !== 'cancelled' && origPur.status !== 'rejected') {
           const origPm = String(origPurMeta.paymentMethodName || origPur.paymentMethod || 'cash').toLowerCase();
-          const origIsBank = origPm.includes('banktobank') || origPm.includes('cheque') || origPm.includes('check');
+          const origIsBank = origPm.includes('bank') || origPm.includes('cheque') || origPm.includes('check');
           const origPaid = Number(origPur.paidAmount || 0);
           const origExtra =
             (origPurMeta.shippingPayer !== 'supplier' ? Number(previousShippingPaidAmount || 0) : 0) +
@@ -790,11 +790,22 @@ export default function PurchasesPage() {
         console.warn('Balance check failed:', e);
       }
 
+      const targetPurchaseBankStr = selectedShopBank || bankName || '';
+      const matchedPurchaseBankObj = (paymentMethod === 'Bank' || paymentMethod === 'BankToBank' || paymentMethod === 'Cheque') && targetPurchaseBankStr
+        ? savedBanks.find(b =>
+            `${b.name} (${b.accNo})` === targetPurchaseBankStr ||
+            `${b.name} - ${b.accNo}` === targetPurchaseBankStr ||
+            b.name === targetPurchaseBankStr ||
+            b.id === targetPurchaseBankStr
+          )
+        : undefined;
+
       const purchaseMeta = {
         ...origPurMeta,
         purchaseType: purchaseType || 'rod',
         isLandedCostAuto: Boolean(isLandedCostAuto),
         paymentMethodName: paymentMethod,
+        bankId: matchedPurchaseBankObj ? Number(matchedPurchaseBankObj.id) : undefined,
         bankName: bankName || supplierBankName || selectedShopBank || '',
         accountNo: accountNo || supplierAccountNo || '',
         transactionRef: transactionRef || supplierTxnRef || '',
@@ -863,6 +874,7 @@ export default function PurchasesPage() {
           paid_amount: round2(paidAmount),
           due_amount: round2(supplierDueAmount),
           payment_method: effectivePaymentMethod,
+          bank_account: matchedPurchaseBankObj ? Number(matchedPurchaseBankObj.id) : null,
           items: itemsPayload,
           notes: finalNotesPayload
         });
@@ -881,6 +893,7 @@ export default function PurchasesPage() {
           paid_amount: round2(paidAmount),
           due_amount: round2(supplierDueAmount),
           payment_method: effectivePaymentMethod,
+          bank_account: matchedPurchaseBankObj ? Number(matchedPurchaseBankObj.id) : null,
           items: itemsPayload,
           notes: finalNotesPayload
         });

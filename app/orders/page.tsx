@@ -417,6 +417,7 @@ export default function OrdersPage() {
       discount: i.discount || 0
     })) || []);
 
+    setSelectedShopBank((order as any).receiverShopBank || (order as any).selectedShopBank || '');
     setOrderNote(order.note || '');
     setIsCreateOrderOpen(true);
   };
@@ -585,6 +586,15 @@ export default function OrdersPage() {
         ? String(savedSiteRecord.id) 
         : (selectedSiteId !== 'none' && selectedSiteId !== 'new' ? selectedSiteId : undefined);
 
+      const matchedOrderBankObj = advanceMethod.toLowerCase().includes('bank') && selectedShopBank
+        ? savedBanks.find(b =>
+            `${b.name} (${b.accNo})` === selectedShopBank ||
+            `${b.name} - ${b.accNo}` === selectedShopBank ||
+            b.name === selectedShopBank ||
+            b.id === selectedShopBank
+          )
+        : undefined;
+
       const orderMetadata = {
         isOrder: true,
         invoiced: false,
@@ -595,6 +605,10 @@ export default function OrdersPage() {
         siteName: siteName.trim(),
         siteAddress: siteAddress.trim(),
         siteContact: siteContact.trim(),
+        paymentMethodName: advanceMethod,
+        bankId: matchedOrderBankObj ? Number(matchedOrderBankObj.id) : undefined,
+        receiverShopBank: selectedShopBank || '',
+        selectedShopBank: selectedShopBank || '',
         userNote: orderNote || '',
         subtotal: cartSubtotal,
         discount: cartTotalDiscount,
@@ -603,6 +617,10 @@ export default function OrdersPage() {
         laborCost
       };
       const finalNotesPayload = JSON.stringify(orderMetadata) + (orderNote ? `\n${orderNote}` : '');
+
+      const bankAccountPayload = {
+        bank_account: matchedOrderBankObj ? Number(matchedOrderBankObj.id) : null,
+      };
 
       const sitePayload = {
         customer_site: activeSiteId ? Number(activeSiteId) : null,
@@ -622,6 +640,7 @@ export default function OrdersPage() {
           paid_amount: advancePaid,
           due_amount: cartDueAmount,
           payment_method: (advanceMethod.toLowerCase().includes('bank') ? 'bank' : advanceMethod.toLowerCase().includes('cheque') ? 'cheque' : advanceMethod.toLowerCase()),
+          ...bankAccountPayload,
           ...sitePayload,
           items: cart.map(i => {
             const prodId = Number(i.id);
@@ -648,6 +667,7 @@ export default function OrdersPage() {
           paid_amount: advancePaid,
           due_amount: cartDueAmount,
           payment_method: (advanceMethod.toLowerCase().includes('bank') ? 'bank' : advanceMethod.toLowerCase().includes('cheque') ? 'cheque' : advanceMethod.toLowerCase()),
+          ...bankAccountPayload,
           ...sitePayload,
           items: cart.map(i => {
             const prodId = Number(i.id);

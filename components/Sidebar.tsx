@@ -250,7 +250,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           {/* MENU SCROLL AREA */}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 py-3 custom-scrollbar">
             <nav className="space-y-1">
-              {menuStructure.filter(m => m.href !== '/settings' || isAdmin || isManager || isDeveloper).map((item) => {
+              {menuStructure.map((item) => {
                 const isOpen = openMenus.includes(item.name);
                 const hasChildren = !!item.children && item.children.length > 0;
                 const isParentActive = hasChildren

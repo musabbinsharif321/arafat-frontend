@@ -425,19 +425,34 @@ export const SalesInvoiceDetailsView: React.FC<SalesInvoiceDetailsViewProps> = (
                     <span className="font-bold">{toBengaliDigits(invoice.engineerPhone || meta.engineerPhone)}</span>
                   </div>
                 )}
-                {((meta.engineerTotalCommission || (invoice as any).engineerTotalCommission) > 0 || meta.engineerRodRate || meta.engineerCementRate) && (
+                {((meta.engineerTotalCommission || (invoice as any).engineerTotalCommission) > 0 || meta.engineerRodRate || meta.engineerCementRate || (Array.isArray(meta.engineerCommissionBreakdown) && meta.engineerCommissionBreakdown.length > 0)) && (
                   <div className="pt-1.5 border-t border-orange-200 text-[10px] space-y-0.5">
-                    {meta.engineerRodRate > 0 && (
-                      <div className="flex justify-between text-slate-700">
-                        <span>রড কমিশন ({toBengaliDigits(meta.engineerRodKg || rodRingWeight)} কেজি × ৳{toBengaliDigits(meta.engineerRodRate)}):</span>
-                        <span className="font-black text-orange-900">৳ {toBengaliDigits(Number(meta.engineerRodCommission || (meta.engineerRodKg * meta.engineerRodRate)).toLocaleString('en-IN'))}</span>
-                      </div>
-                    )}
-                    {meta.engineerCementRate > 0 && (
-                      <div className="flex justify-between text-slate-700">
-                        <span>সিমেন্ট কমিশন ({toBengaliDigits(meta.engineerCementBags || cementBags)} বস্তা × ৳{toBengaliDigits(meta.engineerCementRate)}):</span>
-                        <span className="font-black text-orange-900">৳ {toBengaliDigits(Number(meta.engineerCementCommission || (meta.engineerCementBags * meta.engineerCementRate)).toLocaleString('en-IN'))}</span>
-                      </div>
+                    {Array.isArray(meta.engineerCommissionBreakdown) && meta.engineerCommissionBreakdown.length > 0 ? (
+                      meta.engineerCommissionBreakdown.map((item: any, idx: number) => (
+                        <div key={item.key || idx} className="flex justify-between text-slate-700 gap-2">
+                          <span className="truncate">
+                            {item.label} ({toBengaliDigits(item.quantity)} {item.unit} × ৳{toBengaliDigits(item.rate)}):
+                          </span>
+                          <span className="font-black text-orange-900 shrink-0">
+                            ৳ {toBengaliDigits(Number(item.amount || 0).toLocaleString('en-IN'))}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <>
+                        {meta.engineerRodRate > 0 && (
+                          <div className="flex justify-between text-slate-700">
+                            <span>রড কমিশন ({toBengaliDigits(meta.engineerRodKg || rodRingWeight)} কেজি × ৳{toBengaliDigits(meta.engineerRodRate)}):</span>
+                            <span className="font-black text-orange-900">৳ {toBengaliDigits(Number(meta.engineerRodCommission || (meta.engineerRodKg * meta.engineerRodRate)).toLocaleString('en-IN'))}</span>
+                          </div>
+                        )}
+                        {meta.engineerCementRate > 0 && (
+                          <div className="flex justify-between text-slate-700">
+                            <span>সিমেন্ট কমিশন ({toBengaliDigits(meta.engineerCementBags || cementBags)} বস্তা × ৳{toBengaliDigits(meta.engineerCementRate)}):</span>
+                            <span className="font-black text-orange-900">৳ {toBengaliDigits(Number(meta.engineerCementCommission || (meta.engineerCementBags * meta.engineerCementRate)).toLocaleString('en-IN'))}</span>
+                          </div>
+                        )}
+                      </>
                     )}
                     <div className="flex justify-between font-black text-orange-950 pt-0.5 border-t border-orange-200 text-xs">
                       <span>মোট অর্জিত কমিশন:</span>

@@ -774,11 +774,7 @@ function TransactionsContent() {
     setIsLoanSubmitting(true);
     try {
       const selectedBankObj = loanMethod === 'Bank' ? banks.find(b => String(b.id) === String(loanBankId)) : null;
-
-      if (loanMethod === 'Bank' && selectedBankObj) {
-        const newBal = Number(selectedBankObj.balance || 0) + loanAmount;
-        await api.banks.update(selectedBankObj.id, { balance: newBal });
-      }
+      // Live bank balance is automatically computed from transactions in backend
 
       const metaJson = JSON.stringify({
         isLoanIn: true,
@@ -872,9 +868,7 @@ function TransactionsContent() {
     setIsTransferSubmitting(true);
     try {
       if (transferMode === 'bank_to_cash') {
-        // 1. Update bank balance
-        const newBankBal = Math.max(0, Number(sourceBank!.balance || 0) - transferAmount);
-        await api.banks.update(sourceBank!.id, { balance: newBankBal });
+        // Live bank balance is automatically computed from transfer transaction
 
         // 2. Create transaction record
         const metaJson = JSON.stringify({
@@ -901,13 +895,7 @@ function TransactionsContent() {
         });
 
       } else if (transferMode === 'bank_to_bank') {
-        // 1. Deduct from source bank
-        const newSourceBal = Math.max(0, Number(sourceBank!.balance || 0) - transferAmount);
-        await api.banks.update(sourceBank!.id, { balance: newSourceBal });
-
-        // 2. Add to target bank
-        const newTargetBal = Number(targetBank!.balance || 0) + transferAmount;
-        await api.banks.update(targetBank!.id, { balance: newTargetBal });
+        // Live bank balances are automatically computed from transfer transaction
 
         // 3. Create transaction record
         const metaJson = JSON.stringify({
@@ -935,9 +923,7 @@ function TransactionsContent() {
         });
 
       } else if (transferMode === 'cash_to_bank') {
-        // 1. Add to target bank
-        const newTargetBal = Number(targetBank!.balance || 0) + transferAmount;
-        await api.banks.update(targetBank!.id, { balance: newTargetBal });
+        // Live bank balance is automatically computed from transfer transaction
 
         // 2. Create transaction record
         const metaJson = JSON.stringify({
@@ -1118,6 +1104,17 @@ function TransactionsContent() {
     const finalCashAmt = isSplit ? (cashPaidAmount || 0) : (effPayMethod === 'cash' ? paidAmount : 0);
     const finalChequeAmt = isSplit ? (chequePaidAmount || 0) : (effPayMethod === 'cheque' ? paidAmount : 0);
 
+    const isSelectedBankCheck = paymentMethod === 'Bank' || paymentMethod === 'BankToBank' || paymentMethod === 'Cheque' || paymentMethod === 'Check';
+    const targetTxnBankStr = (paymentType === 'income' ? (selectedShopBank || bankName) : (selectedShopBank || bankName)) || '';
+    const matchedTxnBankObj = isSelectedBankCheck && targetTxnBankStr
+      ? banks.find(b =>
+          `${b.name} (${b.accNo})` === targetTxnBankStr ||
+          `${b.name} - ${b.accNo}` === targetTxnBankStr ||
+          b.name === targetTxnBankStr ||
+          b.id === targetTxnBankStr
+        )
+      : undefined;
+
     const metaJson = JSON.stringify({
       partyId: partyObj.id,
       partyName: partyObj.name,
@@ -1129,6 +1126,8 @@ function TransactionsContent() {
       referenceNo: referenceNo || '',
       siteName: selectedSiteName.trim() || undefined,
       paymentMethodName: paymentMethod,
+      bankId: matchedTxnBankObj ? Number(matchedTxnBankObj.id) : undefined,
+      selectedShopBank: selectedShopBank || '',
       bankName: (paymentType === 'income' ? (selectedShopBank || bankName) : bankName) || '',
       accountNo: senderAccountNo || '',
       chequeNo: chequeNo || '',
@@ -1142,8 +1141,6 @@ function TransactionsContent() {
       previousBalance: partyObj.totalDue || partyObj.due || partyObj.balance || 0,
       userNote: paymentNote || ''
     });
-
-    const isSelectedBankCheck = paymentMethod === 'BankToBank' || paymentMethod === 'Cheque' || paymentMethod === 'Check';
 
     const origTxn = editingTransactionId ? transactions.find(t => String(t.id) === String(editingTransactionId)) : null;
     let origTxnMeta: any = {};
@@ -1160,7 +1157,7 @@ function TransactionsContent() {
         let origPaidCash = 0;
         if (origTxn && origTxn.type === 'expense') {
           const origPmStr = String(origTxnMeta.paymentMethodName || origTxn.paymentMethod || '').toLowerCase();
-          const origWasBank = origPmStr.includes('banktobank') || origPmStr.includes('cheque') || origPmStr.includes('check');
+          const origWasBank = origPmStr.includes('bank') || origPmStr.includes('cheque') || origPmStr.includes('check');
           if (origWasBank) origPaidBank = Number(origTxn.amount || 0);
           else origPaidCash = Number(origTxn.amount || 0);
         }
@@ -1208,6 +1205,7 @@ function TransactionsContent() {
         discount: discountAmount || 0,
         due_amount: 0,
         payment_method: effPayMethod,
+        bank_account: matchedTxnBankObj ? Number(matchedTxnBankObj.id) : null,
         status: 'completed',
         notes: metaJson + '\n' + (paymentNote || '')
       };

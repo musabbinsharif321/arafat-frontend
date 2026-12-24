@@ -25,6 +25,12 @@ import { toast } from 'sonner';
 import { CustomerSearchSelect } from '@/components/CustomerSearchSelect';
 import { EngineerSearchSelect, EngineerOption } from '@/components/EngineerSearchSelect';
 import { toBengaliDigits, toEnglishDigits, parseProductDetails, formatProductName } from '@/lib/bengaliUtils';
+import {
+  parseEngineerNoteMeta,
+  classifyItemForCommission,
+  resolveEngineerCommissionRate,
+  type EngineerCommissionBreakdownItem
+} from '@/lib/engineerCommission';
 import { ProductSearchSelect } from '@/components/ProductSearchSelect';
 import { CascadingProductSelector, SelectedProductDetails } from '@/components/CascadingProductSelector';
 import { CartItemQtyInput } from '@/components/CartItemQtyInput';
@@ -151,6 +157,7 @@ interface Invoice {
   engineerRodCommission?: number;
   engineerCementCommission?: number;
   engineerTotalCommission?: number;
+  engineerCommissionBreakdown?: EngineerCommissionBreakdownItem[];
 }
 
 // Helpers for safe decimal inputs with Bengali numerals and preserving decimal points
@@ -413,6 +420,7 @@ function InvoicesContent() {
   const [manualLaborCostInput, setManualLaborCostInput] = useState<string>('');
   const [engineerRodRateInput, setEngineerRodRateInput] = useState<string>('');
   const [engineerCementRateInput, setEngineerCementRateInput] = useState<string>('');
+  const [engineerItemRates, setEngineerItemRates] = useState<Record<string, string>>({});
 
   const [rodLaborTotalInput, setRodLaborTotalInput] = useState<string>('');
   const [rodUnloadingTotalInput, setRodUnloadingTotalInput] = useState<string>('');
@@ -621,15 +629,7 @@ function InvoicesContent() {
       }));
 
       setEngineers(engineerList.map(p => {
-        let rodCommissionRate = 0;
-        let cementCommissionRate = 0;
-        if (p.note && typeof p.note === 'string' && p.note.trim().startsWith('{')) {
-          try {
-            const parsed = JSON.parse(p.note.split('\n')[0]);
-            rodCommissionRate = Number(parsed.rodCommissionRate || 0);
-            cementCommissionRate = Number(parsed.cementCommissionRate || 0);
-          } catch {}
-        }
+        const parsedEng = parseEngineerNoteMeta(p.note);
         return {
           id: String(p.id),
           name: p.name,
@@ -638,8 +638,9 @@ function InvoicesContent() {
           businessName: p.business_name || '',
           customerType: p.customer_type || 'ইঞ্জিনিয়ার',
           totalDue: Number(p.total_due || 0),
-          rodCommissionRate,
-          cementCommissionRate
+          rodCommissionRate: parsedEng.rodCommissionRate,
+          cementCommissionRate: parsedEng.cementCommissionRate,
+          commissionRules: parsedEng.commissionRules
         };
       }));
 
@@ -908,11 +909,18 @@ function InvoicesContent() {
           try {
             const parsedMeta = JSON.parse(raw.notes.split('\n')[0]);
             if (parsedMeta.engineerName || parsedMeta.engineerId) {
-              setSelectedEngineer({
-                id: parsedMeta.engineerId || 'eng-order',
-                name: parsedMeta.engineerName,
-                phone: parsedMeta.engineerPhone || ''
-              });
+              const matchedEng = engineers.find(
+                (e) =>
+                  (parsedMeta.engineerId && String(e.id) === String(parsedMeta.engineerId)) ||
+                  (parsedMeta.engineerName && e.name === parsedMeta.engineerName)
+              );
+              setSelectedEngineer(
+                matchedEng || {
+                  id: parsedMeta.engineerId || 'eng-order',
+                  name: parsedMeta.engineerName,
+                  phone: parsedMeta.engineerPhone || '',
+                }
+              );
             } else {
               setSelectedEngineer(null);
             }
@@ -1180,9 +1188,77 @@ function InvoicesContent() {
     : manualLaborCost;
   // Note: shippingCost (vehicle rent) is directly entered as a flat amount and parsed above
 
-  // Engineer Commission Calculations (Per KG for Rod, Per Bag for Cement)
-  const engineerRodCommission = round2(rodRingTotalKg * (engineerRodRate || 0));
-  const engineerCementCommission = round2(cementTotalBags * (engineerCementRate || 0));
+  // Brand & Category-wise Engineer Commission Calculations
+  const engineerCommissionBreakdown = useMemo<EngineerCommissionBreakdownItem[]>(() => {
+    const groups = new Map<string, {
+      key: string;
+      productType: 'rod' | 'cement';
+      brand: string;
+      category: string;
+      label: string;
+      quantity: number;
+      unit: string;
+    }>();
+
+    for (const item of cart) {
+      const matchedProd = products.find(p => String(p.id) === String(item.id) || p.name === item.name);
+      const classified = classifyItemForCommission({
+        name: item.name,
+        category: item.category || matchedProd?.category,
+        brand: (item as any).brand || (matchedProd as any)?.brand,
+        unit: item.unit || matchedProd?.unit,
+        quantity: item.quantity,
+        variant: (item as any).variant,
+        size: (item as any).size,
+      });
+      if (!classified || classified.quantity <= 0) continue;
+
+      const existing = groups.get(classified.groupKey);
+      if (existing) {
+        existing.quantity = round2(existing.quantity + classified.quantity);
+      } else {
+        groups.set(classified.groupKey, {
+          key: classified.groupKey,
+          productType: classified.productType,
+          brand: classified.brand,
+          category: classified.category,
+          label: classified.label,
+          quantity: classified.quantity,
+          unit: classified.unit,
+        });
+      }
+    }
+
+    return Array.from(groups.values()).map((g) => {
+      const overrideRaw = engineerItemRates[g.key];
+      const resolvedRate = overrideRaw !== undefined
+        ? parseInputNumber(overrideRaw)
+        : resolveEngineerCommissionRate(
+            g,
+            selectedEngineer?.commissionRules,
+            engineerRodRate || 0,
+            engineerCementRate || 0
+          );
+      return {
+        ...g,
+        rate: resolvedRate,
+        amount: round2(g.quantity * resolvedRate),
+      };
+    });
+  }, [cart, products, selectedEngineer, engineerItemRates, engineerRodRate, engineerCementRate]);
+
+  const engineerRodCommission = useMemo(() => {
+    const rodLines = engineerCommissionBreakdown.filter(b => b.productType === 'rod');
+    if (rodLines.length > 0) return round2(rodLines.reduce((s, b) => s + b.amount, 0));
+    return round2(rodRingTotalKg * (engineerRodRate || 0));
+  }, [engineerCommissionBreakdown, rodRingTotalKg, engineerRodRate]);
+
+  const engineerCementCommission = useMemo(() => {
+    const cementLines = engineerCommissionBreakdown.filter(b => b.productType === 'cement');
+    if (cementLines.length > 0) return round2(cementLines.reduce((s, b) => s + b.amount, 0));
+    return round2(cementTotalBags * (engineerCementRate || 0));
+  }, [engineerCommissionBreakdown, cementTotalBags, engineerCementRate]);
+
   const engineerTotalCommission = round2(engineerRodCommission + engineerCementCommission);
 
   // Cart Calculations matching 1:1 Screenshot (Cement loading is borne by shop, not added to customer bill)
@@ -1288,6 +1364,7 @@ function InvoicesContent() {
     setManualLaborCostInput('');
     setEngineerRodRateInput('');
     setEngineerCementRateInput('');
+    setEngineerItemRates({});
     setEditingInvoiceId(null);
     setEditingInvoiceMeta(null);
 
@@ -1333,6 +1410,21 @@ function InvoicesContent() {
       setSelectedEngineer(null);
       setEngineerRodRateInput('');
       setEngineerCementRateInput('');
+    }
+
+    const existingBreakdown = Array.isArray(inv.rawMeta?.engineerCommissionBreakdown)
+      ? inv.rawMeta.engineerCommissionBreakdown
+      : [];
+    if (existingBreakdown.length > 0) {
+      const restoredRates: Record<string, string> = {};
+      existingBreakdown.forEach((b: any) => {
+        if (b && b.key) {
+          restoredRates[b.key] = b.rate ? formatDecimalInput(String(b.rate)) : '০';
+        }
+      });
+      setEngineerItemRates(restoredRates);
+    } else {
+      setEngineerItemRates({});
     }
 
     setCart(inv.items ? inv.items.map(i => ({ ...i })) : []);
@@ -1646,6 +1738,11 @@ function InvoicesContent() {
         siteAddress: (siteAddress.trim() || deliveryAddress.trim()) || '',
         siteContact: siteContact.trim(),
         paymentMethodName: invoicePaymentMethod,
+        bankId: (() => {
+          if ((invoicePaymentMethod !== 'Bank' && invoicePaymentMethod !== 'BankToBank') || !selectedShopBank) return undefined;
+          const found = savedBanks.find(b => `${b.name} (${b.accNo})` === selectedShopBank || b.name === selectedShopBank || `${b.name} - ${b.accNo}` === selectedShopBank);
+          return found ? Number(found.id) : undefined;
+        })(),
         bankName: bankName || senderBankName || selectedShopBank || '',
         accountNo: accountNo || senderAccountNo || '',
         transactionRef: transactionRef || senderTxnRef || '',
@@ -1668,6 +1765,7 @@ function InvoicesContent() {
         engineerRodCommission: Number(engineerRodCommission || 0),
         engineerCementCommission: Number(engineerCementCommission || 0),
         engineerTotalCommission: Number(engineerTotalCommission || 0),
+        engineerCommissionBreakdown: selectedEngineer ? engineerCommissionBreakdown : [],
         invoiced: true,
         isOrder: false,
         userNote: invoiceNote || ''
@@ -1680,6 +1778,13 @@ function InvoicesContent() {
       const safeTotalAmount = round2(cartTotalAmount);
       const safePaidAmount = round2(finalPaidAmount);
       const safeDueAmount = round2(cartDueAmount);
+
+      const matchedShopBankObj = (invoicePaymentMethod === 'Bank' || invoicePaymentMethod === 'BankToBank') && selectedShopBank
+        ? savedBanks.find(b => `${b.name} (${b.accNo})` === selectedShopBank || b.name === selectedShopBank || `${b.name} - ${b.accNo}` === selectedShopBank)
+        : undefined;
+      const bankAccountPayload = {
+        bank_account: matchedShopBankObj ? Number(matchedShopBankObj.id) : null,
+      };
 
       const sitePayload = {
         customer_site: activeSiteId ? Number(activeSiteId) : null,
@@ -1699,6 +1804,7 @@ function InvoicesContent() {
           paid_amount: safePaidAmount,
           due_amount: safeDueAmount,
           payment_method: effectivePaymentMethod,
+          ...bankAccountPayload,
           ...sitePayload,
           ...chequePayload,
           items: cart.map(i => {
@@ -1728,6 +1834,7 @@ function InvoicesContent() {
           paid_amount: safePaidAmount,
           due_amount: safeDueAmount,
           payment_method: effectivePaymentMethod,
+          ...bankAccountPayload,
           ...sitePayload,
           ...chequePayload,
           items: cart.map(i => {
@@ -1755,6 +1862,7 @@ function InvoicesContent() {
           paid_amount: safePaidAmount,
           due_amount: safeDueAmount,
           payment_method: effectivePaymentMethod,
+          ...bankAccountPayload,
           ...sitePayload,
           ...chequePayload,
           items: cart.map(i => {
@@ -2624,6 +2732,7 @@ function InvoicesContent() {
                           selectedEngineer={selectedEngineer}
                           onSelectEngineer={(eng) => {
                             setSelectedEngineer(eng);
+                            setEngineerItemRates({});
                             if (eng) {
                               setEngineerRodRateInput(eng.rodCommissionRate ? formatDecimalInput(String(eng.rodCommissionRate)) : '');
                               setEngineerCementRateInput(eng.cementCommissionRate ? formatDecimalInput(String(eng.cementCommissionRate)) : '');
@@ -2733,54 +2842,105 @@ function InvoicesContent() {
                             )}
                           </div>
 
-                          {/* COMMISSION CALCULATION & RATE TWEAK */}
+                          {/* COMMISSION CALCULATION & BRAND/CATEGORY RATE TWEAK */}
                           <div className="pt-2 bg-white/80 p-2.5 rounded-lg border border-orange-200 space-y-2">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-black text-orange-950">👷‍♂️ কমিশন হিসাব (রড ও সিমেন্ট)</span>
+                            <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
+                              <span className="font-black text-orange-950">👷‍♂️ ব্র্যান্ড ও ক্যাটাগরি ভিত্তিক কমিশন হিসাব</span>
                               <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                                 মোট কমিশন: ৳ {toBengaliDigits(engineerTotalCommission.toLocaleString('en-IN'))}
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                              {/* Rod Commission Line */}
-                              <div className="flex items-center justify-between bg-white p-1.5 rounded border border-orange-100">
-                                <div className="space-y-0.5">
-                                  <span className="font-bold text-slate-700 block">রড ({toBengaliDigits(rodRingTotalKg)} কেজি)</span>
-                                  <span className="text-[10px] text-slate-400">কমিশন রেট (৳/কেজি)</span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <Input
-                                    type="text"
-                                    inputMode="decimal"
-                                    value={engineerRodRateInput}
-                                    onChange={(e) => setEngineerRodRateInput(formatDecimalInput(e.target.value))}
-                                    placeholder="০.০০"
-                                    className="w-16 h-7 text-xs font-bold text-center bg-slate-50 border-orange-200 p-0 font-bengali"
-                                  />
-                                  <span className="font-black text-slate-900 font-mono w-16 text-right">৳{toBengaliDigits(engineerRodCommission.toLocaleString('en-IN'))}</span>
-                                </div>
+                            {engineerCommissionBreakdown.length > 0 ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                {engineerCommissionBreakdown.map((item) => {
+                                  const inputVal = engineerItemRates[item.key] !== undefined
+                                    ? engineerItemRates[item.key]
+                                    : (item.rate > 0 ? formatDecimalInput(String(item.rate)) : '');
+                                  return (
+                                    <div
+                                      key={item.key}
+                                      className="flex items-center justify-between gap-2 bg-white p-2 rounded-lg border border-orange-100"
+                                    >
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className={cn(
+                                            'text-[9px] font-black px-1.5 py-0.2 rounded shrink-0',
+                                            item.productType === 'cement'
+                                              ? 'bg-sky-100 text-sky-800'
+                                              : 'bg-amber-100 text-amber-800'
+                                          )}>
+                                            {item.productType === 'cement' ? 'সিমেন্ট' : 'রড'}
+                                          </span>
+                                          <span className="font-black text-slate-800 truncate" title={item.label}>
+                                            {item.label}
+                                          </span>
+                                        </div>
+                                        <span className="text-[10px] text-slate-500 font-semibold block">
+                                          {toBengaliDigits(item.quantity)} {item.unit} × রেট (৳/{item.unit})
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <Input
+                                          type="text"
+                                          inputMode="decimal"
+                                          value={inputVal}
+                                          onChange={(e) => {
+                                            const v = formatDecimalInput(e.target.value);
+                                            setEngineerItemRates(prev => ({ ...prev, [item.key]: v }));
+                                          }}
+                                          placeholder="০.০০"
+                                          className="w-16 h-7 text-xs font-bold text-center bg-slate-50 border-orange-200 p-0 font-bengali"
+                                        />
+                                        <span className="font-black text-slate-900 font-mono w-16 text-right">
+                                          ৳{toBengaliDigits(item.amount.toLocaleString('en-IN'))}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                {/* Default Rod Commission Line */}
+                                <div className="flex items-center justify-between bg-white p-1.5 rounded border border-orange-100">
+                                  <div className="space-y-0.5">
+                                    <span className="font-bold text-slate-700 block">ডিফল্ট রড ({toBengaliDigits(rodRingTotalKg)} কেজি)</span>
+                                    <span className="text-[10px] text-slate-400">কমিশন রেট (৳/কেজি)</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <Input
+                                      type="text"
+                                      inputMode="decimal"
+                                      value={engineerRodRateInput}
+                                      onChange={(e) => setEngineerRodRateInput(formatDecimalInput(e.target.value))}
+                                      placeholder="০.০০"
+                                      className="w-16 h-7 text-xs font-bold text-center bg-slate-50 border-orange-200 p-0 font-bengali"
+                                    />
+                                    <span className="font-black text-slate-900 font-mono w-16 text-right">৳{toBengaliDigits(engineerRodCommission.toLocaleString('en-IN'))}</span>
+                                  </div>
+                                </div>
 
-                              {/* Cement Commission Line */}
-                              <div className="flex items-center justify-between bg-white p-1.5 rounded border border-orange-100">
-                                <div className="space-y-0.5">
-                                  <span className="font-bold text-slate-700 block">সিমেন্ট ({toBengaliDigits(cementTotalBags)} বস্তা)</span>
-                                  <span className="text-[10px] text-slate-400">কমিশন রেট (৳/বস্তা)</span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <Input
-                                    type="text"
-                                    inputMode="decimal"
-                                    value={engineerCementRateInput}
-                                    onChange={(e) => setEngineerCementRateInput(formatDecimalInput(e.target.value))}
-                                    placeholder="০.০০"
-                                    className="w-16 h-7 text-xs font-bold text-center bg-slate-50 border-orange-200 p-0 font-bengali"
-                                  />
-                                  <span className="font-black text-slate-900 font-mono w-16 text-right">৳{toBengaliDigits(engineerCementCommission.toLocaleString('en-IN'))}</span>
+                                {/* Default Cement Commission Line */}
+                                <div className="flex items-center justify-between bg-white p-1.5 rounded border border-orange-100">
+                                  <div className="space-y-0.5">
+                                    <span className="font-bold text-slate-700 block">ডিফল্ট সিমেন্ট ({toBengaliDigits(cementTotalBags)} বস্তা)</span>
+                                    <span className="text-[10px] text-slate-400">কমিশন রেট (৳/বস্তা)</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <Input
+                                      type="text"
+                                      inputMode="decimal"
+                                      value={engineerCementRateInput}
+                                      onChange={(e) => setEngineerCementRateInput(formatDecimalInput(e.target.value))}
+                                      placeholder="০.০০"
+                                      className="w-16 h-7 text-xs font-bold text-center bg-slate-50 border-orange-200 p-0 font-bengali"
+                                    />
+                                    <span className="font-black text-slate-900 font-mono w-16 text-right">৳{toBengaliDigits(engineerCementCommission.toLocaleString('en-IN'))}</span>
+                                  </div>
                                 </div>
                               </div>
-                            </div>
+                            )}
                           </div>
                         </div>
                       )}

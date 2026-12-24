@@ -207,6 +207,10 @@ export interface BankData {
   account_number?: string;
   branch?: string;
   balance?: number;
+  opening_balance?: number;
+  total_in?: number;
+  total_out?: number;
+  current_balance?: number;
   created_at?: string;
 }
 
@@ -399,6 +403,26 @@ export interface PortalEngineerClientBreakdown {
   commission: number;
 }
 
+export interface PortalEngineerCommissionRule {
+  id?: string;
+  productType: 'rod' | 'cement';
+  brand: string;
+  category: string;
+  rate: number;
+}
+
+export interface PortalEngineerCommissionBreakdownItem {
+  key?: string;
+  productType: 'rod' | 'cement';
+  brand: string;
+  category: string;
+  label: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  amount: number;
+}
+
 export interface PortalEngineerProfile {
   portal_type: 'engineer';
   party_id: number;
@@ -411,6 +435,7 @@ export interface PortalEngineerProfile {
   summary: {
     rod_commission_rate: number;
     cement_commission_rate: number;
+    commission_rules?: PortalEngineerCommissionRule[];
     total_commission_earned: number;
     total_commission_paid: number;
     commission_due: number;
@@ -440,6 +465,7 @@ export interface PortalEngineerProfile {
     cement_bags: number;
     cement_rate: number;
     commission: number;
+    commission_breakdown?: PortalEngineerCommissionBreakdownItem[];
   }[];
   payouts: {
     id: number;

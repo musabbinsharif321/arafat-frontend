@@ -213,6 +213,9 @@ interface Bank {
   accNo: string;
   branch?: string;
   balance: number;
+  openingBalance?: number;
+  totalIn?: number;
+  totalOut?: number;
 }
 
 interface Expense {
@@ -445,7 +448,10 @@ function MasterReportsContent() {
         name: b.name,
         accNo: b.account_number || '',
         branch: b.branch || '',
-        balance: Number(b.balance || 0)
+        balance: Number(b.current_balance ?? b.balance ?? 0),
+        openingBalance: Number(b.opening_balance ?? b.balance ?? 0),
+        totalIn: Number(b.total_in ?? 0),
+        totalOut: Number(b.total_out ?? 0)
       })));
     } catch (err) {
       console.error('Error fetching banks:', err);
@@ -466,7 +472,7 @@ function MasterReportsContent() {
     setBankName(b.name);
     setBankAccNo(b.accNo);
     setBankBranch(b.branch || '');
-    setBankBalance(b.balance);
+    setBankBalance(b.openingBalance ?? b.balance);
     setBankModalOpen(true);
   };
 
@@ -665,7 +671,10 @@ function MasterReportsContent() {
         name: b.name,
         accNo: b.account_number || '',
         branch: b.branch || '',
-        balance: Number(b.balance || 0)
+        balance: Number(b.current_balance ?? b.balance ?? 0),
+        openingBalance: Number(b.opening_balance ?? b.balance ?? 0),
+        totalIn: Number(b.total_in ?? 0),
+        totalOut: Number(b.total_out ?? 0)
       })));
 
       const expList = await api.expenses.list();
