@@ -1091,6 +1091,24 @@ export const api = {
     },
     delete: async (id: string | number): Promise<void> => {
       return request<void>(`/banks/${id}/`, { method: 'DELETE' });
+    },
+    history: async (id: string | number): Promise<{
+      bank: { id: number; name: string; account_number: string; branch: string; balance: number };
+      summary: { total_in: number; total_out: number; net_flow: number; total_count: number; in_count: number; out_count: number };
+      entries: Array<{
+        id: string;
+        source: 'transaction' | 'expense' | 'transfer';
+        date: string;
+        direction: 'in' | 'out';
+        amount: number;
+        type_label: string;
+        party_name: string;
+        reference: string;
+        payment_method: string;
+        note: string;
+      }>;
+    }> => {
+      return request(`/banks/${id}/history/`);
     }
   },
 

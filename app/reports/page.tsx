@@ -12,7 +12,8 @@ import {
   Plus, Percent, ArrowRight, Lightbulb, Settings2,
   Download, ArrowLeft, Clock, Eye, EyeOff, Lock, KeyRound, CheckCircle2, ChevronRight, ChevronLeft, CalendarDays,
   ShoppingBag, Layers, DollarSign, Calculator,
-  Copy, Check, SlidersHorizontal, RotateCcw, Sparkles
+  Copy, Check, SlidersHorizontal, RotateCcw, Sparkles,
+  ArrowDownLeft, ArrowUpRight, History
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -377,6 +378,64 @@ function MasterReportsContent() {
   const [bankBalance, setBankBalance] = useState<number>(0);
   const [isSubmittingBank, setIsSubmittingBank] = useState(false);
 
+  // Bank History Drill-down States
+  const [selectedBankForHistory, setSelectedBankForHistory] = useState<Bank | null>(null);
+  const [bankHistoryLoading, setBankHistoryLoading] = useState(false);
+  const [bankHistoryEntries, setBankHistoryEntries] = useState<Array<{
+    id: string;
+    source: 'transaction' | 'expense' | 'transfer';
+    date: string;
+    direction: 'in' | 'out';
+    amount: number;
+    type_label: string;
+    party_name: string;
+    reference: string;
+    payment_method: string;
+    note: string;
+  }>>([]);
+  const [bankHistoryFilter, setBankHistoryFilter] = useState<'all' | 'in' | 'out'>('all');
+  const [bankHistorySearch, setBankHistorySearch] = useState('');
+  const [bankHistoryFromDate, setBankHistoryFromDate] = useState('');
+  const [bankHistoryToDate, setBankHistoryToDate] = useState('');
+
+  const loadBankHistory = useCallback(async (bank: Bank) => {
+    setBankHistoryLoading(true);
+    try {
+      const res = await api.banks.history(bank.id);
+      setBankHistoryEntries(Array.isArray(res?.entries) ? res.entries : []);
+      if (res?.bank) {
+        setSelectedBankForHistory(prev => prev && prev.id === String(res.bank.id) ? {
+          ...prev,
+          name: res.bank.name,
+          accNo: res.bank.account_number || '',
+          branch: res.bank.branch || '',
+          balance: Number(res.bank.balance || 0),
+        } : prev);
+      }
+    } catch (err) {
+      console.error('Error loading bank history:', err);
+      toast.error('ব্যাংকের হিস্ট্রি লোড করা সম্ভব হয়নি');
+      setBankHistoryEntries([]);
+    } finally {
+      setBankHistoryLoading(false);
+    }
+  }, []);
+
+  const handleOpenBankHistory = useCallback((b: Bank) => {
+    setSelectedBankForHistory(b);
+    setBankHistoryFilter('all');
+    setBankHistorySearch('');
+    setBankHistoryFromDate('');
+    setBankHistoryToDate('');
+    loadBankHistory(b);
+  }, [loadBankHistory]);
+
+  useEffect(() => {
+    if (activeTab !== 'bank_list') {
+      setSelectedBankForHistory(null);
+    }
+  }, [activeTab]);
+
   const fetchBankList = useCallback(async () => {
     try {
       const bankList = await api.banks.list();
@@ -605,6 +664,7 @@ function MasterReportsContent() {
         id: String(b.id),
         name: b.name,
         accNo: b.account_number || '',
+        branch: b.branch || '',
         balance: Number(b.balance || 0)
       })));
 
@@ -6044,8 +6104,360 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
               );
             })()}
 
-            {/* 9. ব্যাংক এর তালিকা (Bank Account Management) */}
+            {/* 9. ব্যাংক এর তালিকা (Bank Account Management & Individual Bank History) */}
             {activeTab === 'bank_list' && (() => {
+              // If a specific bank is selected, show its full IN/OUT history view
+              if (selectedBankForHistory) {
+                const activeBank = banks.find(b => b.id === selectedBankForHistory.id) || selectedBankForHistory;
+                const q = bankHistorySearch.trim().toLowerCase();
+
+                const dateAndSearchFiltered = bankHistoryEntries.filter(entry => {
+                  const entryDateOnly = entry.date ? entry.date.slice(0, 10) : '';
+                  if (bankHistoryFromDate && entryDateOnly && entryDateOnly < bankHistoryFromDate) return false;
+                  if (bankHistoryToDate && entryDateOnly && entryDateOnly > bankHistoryToDate) return false;
+                  if (q) {
+                    const hay = `${entry.party_name} ${entry.type_label} ${entry.reference} ${entry.note} ${entry.payment_method}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                  }
+                  return true;
+                });
+
+                const filteredEntries = dateAndSearchFiltered.filter(entry =>
+                  bankHistoryFilter === 'all' ? true : entry.direction === bankHistoryFilter
+                );
+
+                const totalIn = dateAndSearchFiltered.filter(e => e.direction === 'in').reduce((s, e) => s + e.amount, 0);
+                const totalOut = dateAndSearchFiltered.filter(e => e.direction === 'out').reduce((s, e) => s + e.amount, 0);
+                const inCount = dateAndSearchFiltered.filter(e => e.direction === 'in').length;
+                const outCount = dateAndSearchFiltered.filter(e => e.direction === 'out').length;
+                const netFlow = totalIn - totalOut;
+                const hasActiveFilters = bankHistoryFilter !== 'all' || !!bankHistorySearch.trim() || !!bankHistoryFromDate || !!bankHistoryToDate;
+
+                return (
+                  <div className="space-y-6 animate-in fade-in duration-300">
+                    {/* Top Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-black text-lg shadow-xs">
+                            🏦
+                          </div>
+                          <div>
+                            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
+                              <span>{activeBank.name}</span>
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                                লেনদেন হিস্ট্রি
+                              </span>
+                            </h1>
+                            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 font-semibold mt-0.5">
+                              {activeBank.accNo && (
+                                <span className="font-mono text-slate-700 font-bold">হিসাব নং: {activeBank.accNo}</span>
+                              )}
+                              {activeBank.accNo && activeBank.branch && <span>•</span>}
+                              <span>শাখা: {activeBank.branch || 'প্রধান শাখা'}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold mt-2">
+                          <span>ড্যাশবোর্ড</span><span>&rsaquo;</span><span>রিপোর্ট</span><span>&rsaquo;</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBankForHistory(null)}
+                            className="text-blue-600 hover:underline font-bold cursor-pointer"
+                          >
+                            ব্যাংক এর তালিকা
+                          </button>
+                          <span>&rsaquo;</span>
+                          <span className="text-slate-900 font-bold">{activeBank.name}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => loadBankHistory(activeBank)}
+                          disabled={bankHistoryLoading}
+                          className="h-9 px-3 rounded-xl text-xs font-bold border-slate-200 bg-white hover:bg-slate-50 gap-1.5"
+                        >
+                          <RefreshCcw className={cn('w-3.5 h-3.5', bankHistoryLoading && 'animate-spin')} />
+                          <span>রিফ্রেশ</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => printElement('bank-history-print-area')}
+                          className="h-9 px-3 rounded-xl text-xs font-bold border-slate-200 bg-white hover:bg-slate-50 gap-1.5"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-slate-600" />
+                          <span>প্রিন্ট</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleOpenEditBank(activeBank)}
+                          className="h-9 px-3 rounded-xl text-xs font-bold border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 gap-1.5"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>সম্পাদনা</span>
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBankForHistory(null)}
+                          className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-4 h-4" /> ব্যাংক তালিকায় ফিরুন
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Summary Metric Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <Card className="p-4 border-blue-200 bg-blue-50/50 rounded-2xl flex items-center justify-between shadow-xs">
+                        <div>
+                          <p className="text-[11px] font-bold text-blue-800">বর্তমান ব্যালেন্স</p>
+                          <p className="text-xl font-black text-slate-900 mt-1">{formatBnCurrency(activeBank.balance)}</p>
+                        </div>
+                        <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+                          <Wallet className="w-5 h-5" />
+                        </div>
+                      </Card>
+
+                      <Card className="p-4 border-emerald-200 bg-emerald-50/50 rounded-2xl flex items-center justify-between shadow-xs">
+                        <div>
+                          <p className="text-[11px] font-bold text-emerald-800">মোট জমা (IN)</p>
+                          <p className="text-xl font-black text-emerald-600 mt-1">{formatBnCurrency(totalIn)}</p>
+                          <p className="text-[10px] font-bold text-emerald-700/80 mt-0.5">{toBnNum(inCount)} টি লেনদেন</p>
+                        </div>
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                          <ArrowDownLeft className="w-5 h-5" />
+                        </div>
+                      </Card>
+
+                      <Card className="p-4 border-rose-200 bg-rose-50/50 rounded-2xl flex items-center justify-between shadow-xs">
+                        <div>
+                          <p className="text-[11px] font-bold text-rose-800">মোট উত্তোলন / খরচ (OUT)</p>
+                          <p className="text-xl font-black text-rose-600 mt-1">{formatBnCurrency(totalOut)}</p>
+                          <p className="text-[10px] font-bold text-rose-700/80 mt-0.5">{toBnNum(outCount)} টি লেনদেন</p>
+                        </div>
+                        <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+                          <ArrowUpRight className="w-5 h-5" />
+                        </div>
+                      </Card>
+
+                      <Card className="p-4 border-slate-200 bg-slate-50/70 rounded-2xl flex items-center justify-between shadow-xs">
+                        <div>
+                          <p className="text-[11px] font-bold text-slate-600">নিট পরিবর্তন (IN - OUT)</p>
+                          <p className={cn('text-xl font-black mt-1', netFlow >= 0 ? 'text-emerald-700' : 'text-rose-600')}>
+                            {netFlow >= 0 ? '+' : '-'}{formatBnCurrency(Math.abs(netFlow))}
+                          </p>
+                          <p className="text-[10px] font-bold text-slate-500 mt-0.5">মোট {toBnNum(dateAndSearchFiltered.length)} টি এন্ট্রি</p>
+                        </div>
+                        <div className="w-10 h-10 rounded-xl bg-slate-200/80 text-slate-700 flex items-center justify-center">
+                          <History className="w-5 h-5" />
+                        </div>
+                      </Card>
+                    </div>
+
+                    {/* Filter Bar + History Table Card */}
+                    <Card className="border-slate-200/90 rounded-2xl bg-white overflow-hidden shadow-xs space-y-4 p-4 sm:p-5">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        {/* Direction Filter Pills */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setBankHistoryFilter('all')}
+                            className={cn(
+                              'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer',
+                              bankHistoryFilter === 'all'
+                                ? 'bg-slate-900 text-white shadow-xs'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            )}
+                          >
+                            সব ({toBnNum(dateAndSearchFiltered.length)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBankHistoryFilter('in')}
+                            className={cn(
+                              'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer',
+                              bankHistoryFilter === 'in'
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+                            )}
+                          >
+                            <ArrowDownLeft className="w-3.5 h-3.5" />
+                            জমা / IN ({toBnNum(inCount)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBankHistoryFilter('out')}
+                            className={cn(
+                              'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer',
+                              bankHistoryFilter === 'out'
+                                ? 'bg-rose-600 text-white shadow-xs'
+                                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                            )}
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                            খরচ / OUT ({toBnNum(outCount)})
+                          </button>
+                        </div>
+
+                        {/* Search & Date Range */}
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <div className="relative w-full sm:w-60">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <Input
+                              placeholder="পার্টি, চালান নং বা নোট সার্চ..."
+                              value={bankHistorySearch}
+                              onChange={(e) => setBankHistorySearch(e.target.value)}
+                              className="pl-8 h-9 text-xs rounded-xl bg-white border-slate-200"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="date"
+                              value={bankHistoryFromDate}
+                              onChange={(e) => setBankHistoryFromDate(e.target.value)}
+                              className="h-9 text-xs rounded-xl bg-white border-slate-200 w-36"
+                              title="শুরুর তারিখ"
+                            />
+                            <span className="text-xs font-bold text-slate-400">—</span>
+                            <Input
+                              type="date"
+                              value={bankHistoryToDate}
+                              onChange={(e) => setBankHistoryToDate(e.target.value)}
+                              className="h-9 text-xs rounded-xl bg-white border-slate-200 w-36"
+                              title="শেষ তারিখ"
+                            />
+                          </div>
+                          {hasActiveFilters && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBankHistoryFilter('all');
+                                setBankHistorySearch('');
+                                setBankHistoryFromDate('');
+                                setBankHistoryToDate('');
+                              }}
+                              className="h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                              title="ফিল্টার রিসেট করুন"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> রিসেট
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Printable History Table */}
+                      <div id="bank-history-print-area" className="border border-slate-200/80 rounded-xl overflow-x-auto">
+                        <div className="hidden print:block p-4 border-b border-slate-200">
+                          <h2 className="text-lg font-black text-slate-900">{activeBank.name} — ব্যাংক লেনদেন হিস্ট্রি</h2>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            হিসাব নং: {activeBank.accNo || 'N/A'} | শাখা: {activeBank.branch || 'প্রধান শাখা'} | বর্তমান ব্যালেন্স: {formatBnCurrency(activeBank.balance)}
+                          </p>
+                        </div>
+                        <Table>
+                          <TableHeader className="bg-slate-50 border-b border-slate-200">
+                            <TableRow>
+                              <TableHead className="font-black text-xs text-center w-12">ক্রমিক</TableHead>
+                              <TableHead className="font-black text-xs whitespace-nowrap">তারিখ ও সময়</TableHead>
+                              <TableHead className="font-black text-xs whitespace-nowrap">ধরন</TableHead>
+                              <TableHead className="font-black text-xs">পার্টি / বিবরণ</TableHead>
+                              <TableHead className="font-black text-xs">রেফারেন্স / নোট</TableHead>
+                              <TableHead className="font-black text-xs text-right text-emerald-700 whitespace-nowrap">জমা (IN)</TableHead>
+                              <TableHead className="font-black text-xs text-right text-rose-700 whitespace-nowrap pr-5">উত্তোলন / খরচ (OUT)</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {bankHistoryLoading ? (
+                              <TableRow>
+                                <TableCell colSpan={7} className="text-center py-12 text-slate-500 font-bold text-xs">
+                                  <div className="flex items-center justify-center gap-2">
+                                    <RefreshCcw className="w-4 h-4 animate-spin text-blue-600" />
+                                    <span>{activeBank.name} এর লেনদেন হিস্ট্রি লোড হচ্ছে...</span>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ) : filteredEntries.length === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={7} className="text-center py-12 text-slate-400 font-bengali font-bold text-xs">
+                                  {bankHistoryEntries.length === 0
+                                    ? 'এই ব্যাংক একাউন্টে এখনো কোনো লেনদেনের হিস্ট্রি পাওয়া যায়নি'
+                                    : 'নির্বাচিত ফিল্টারে কোনো লেনদেন পাওয়া যায়নি'}
+                                </TableCell>
+                              </TableRow>
+                            ) : (
+                              <>
+                                {filteredEntries.map((entry, idx) => {
+                                  const isIn = entry.direction === 'in';
+                                  const hasTime = entry.date && !entry.date.endsWith('T00:00:00');
+                                  return (
+                                    <TableRow key={entry.id} className="border-b border-slate-100 text-xs hover:bg-slate-50/80 transition-colors">
+                                      <TableCell className="text-center font-bold text-slate-500">{toBnNum(idx + 1)}</TableCell>
+                                      <TableCell className="whitespace-nowrap">
+                                        <div className="font-bold text-slate-800">{formatBnDate(entry.date, 'dd MMM, yyyy')}</div>
+                                        {hasTime && (
+                                          <div className="text-[10px] text-slate-400 font-semibold">{formatBnDate(entry.date, 'hh:mm a')}</div>
+                                        )}
+                                      </TableCell>
+                                      <TableCell className="whitespace-nowrap">
+                                        <span className={cn(
+                                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border',
+                                          isIn
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                                        )}>
+                                          {isIn ? <ArrowDownLeft className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                                          {entry.type_label}
+                                        </span>
+                                      </TableCell>
+                                      <TableCell className="font-bold text-slate-900 max-w-[240px]">
+                                        <div className="truncate" title={entry.party_name}>{entry.party_name}</div>
+                                        {entry.payment_method && (
+                                          <div className="text-[10px] text-slate-400 font-semibold">{entry.payment_method}</div>
+                                        )}
+                                      </TableCell>
+                                      <TableCell className="text-slate-600 max-w-[260px]">
+                                        {entry.reference && (
+                                          <div className="font-mono text-[11px] font-bold text-slate-700">{entry.reference}</div>
+                                        )}
+                                        {entry.note && (
+                                          <div className="text-[11px] text-slate-500 truncate" title={entry.note}>{entry.note}</div>
+                                        )}
+                                        {!entry.reference && !entry.note && <span className="text-slate-300">—</span>}
+                                      </TableCell>
+                                      <TableCell className="text-right font-black text-emerald-600 whitespace-nowrap text-sm">
+                                        {isIn ? `+${formatBnCurrency(entry.amount)}` : <span className="text-slate-300 font-normal">—</span>}
+                                      </TableCell>
+                                      <TableCell className="text-right font-black text-rose-600 whitespace-nowrap text-sm pr-5">
+                                        {!isIn ? `-${formatBnCurrency(entry.amount)}` : <span className="text-slate-300 font-normal">—</span>}
+                                      </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                                <TableRow className="bg-slate-50 font-black text-xs border-t-2 border-slate-200">
+                                  <TableCell colSpan={5} className="text-right text-slate-700 font-black">
+                                    প্রদর্শিত মোট ({toBnNum(filteredEntries.length)} টি লেনদেন):
+                                  </TableCell>
+                                  <TableCell className="text-right text-emerald-700 text-sm whitespace-nowrap">
+                                    +{formatBnCurrency(filteredEntries.filter(e => e.direction === 'in').reduce((s, e) => s + e.amount, 0))}
+                                  </TableCell>
+                                  <TableCell className="text-right text-rose-700 text-sm whitespace-nowrap pr-5">
+                                    -{formatBnCurrency(filteredEntries.filter(e => e.direction === 'out').reduce((s, e) => s + e.amount, 0))}
+                                  </TableCell>
+                                </TableRow>
+                              </>
+                            )}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </Card>
+                  </div>
+                );
+              }
+
               const totalBankBalance = banks.reduce((sum, b) => sum + (b.balance || 0), 0);
               const filteredBanks = banks.filter(b => 
                 !searchQuery.trim() || 
@@ -6113,7 +6525,7 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                         />
                       </div>
                       <span className="text-xs font-bold text-slate-500">
-                        মোট {toBnNum(filteredBanks.length)} টি ব্যাংক প্রদর্শিত হচ্ছে
+                        মোট {toBnNum(filteredBanks.length)} টি ব্যাংক • হিস্ট্রি দেখতে যেকোনো ব্যাংকে ক্লিক করুন
                       </span>
                     </div>
 
@@ -6138,14 +6550,24 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                             </TableRow>
                           ) : (
                             filteredBanks.map((b, i) => (
-                              <TableRow key={b.id} className="border-b border-slate-100 text-xs font-semibold hover:bg-slate-50/80 transition-colors">
+                              <TableRow
+                                key={b.id}
+                                onClick={() => handleOpenBankHistory(b)}
+                                className="group border-b border-slate-100 text-xs font-semibold hover:bg-blue-50/50 transition-colors cursor-pointer"
+                              >
                                 <TableCell className="text-center font-bold text-slate-500">{toBnNum(i + 1)}</TableCell>
                                 <TableCell className="font-black text-slate-900">
-                                  <div className="flex items-center gap-2">
-                                    <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-100 flex items-center justify-center font-bold transition-colors">
                                       🏦
                                     </div>
-                                    <span>{b.name}</span>
+                                    <div>
+                                      <div className="group-hover:text-blue-700 transition-colors">{b.name}</div>
+                                      <div className="text-[10px] font-bold text-blue-600/80 flex items-center gap-0.5 mt-0.5">
+                                        <span>হিস্ট্রি দেখুন</span>
+                                        <ChevronRight className="w-3 h-3" />
+                                      </div>
+                                    </div>
                                   </div>
                                 </TableCell>
                                 <TableCell className="font-mono font-bold text-slate-700">{b.accNo || 'N/A'}</TableCell>
@@ -6156,15 +6578,26 @@ ${dayRodReturnKg > 0 ? `রড ফেরত = ${formatRodSold(dayRodReturnKg)}\n
                                 <TableCell className="text-center">
                                   <div className="flex items-center justify-center gap-1.5">
                                     <button
-                                      onClick={() => handleOpenEditBank(b)}
-                                      className="w-8 h-8 rounded-lg border border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition-colors"
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); handleOpenBankHistory(b); }}
+                                      className="h-8 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer"
+                                      title="লেনদেন হিস্ট্রি দেখুন"
+                                    >
+                                      <History className="w-3.5 h-3.5" />
+                                      <span className="hidden sm:inline">হিস্ট্রি</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); handleOpenEditBank(b); }}
+                                      className="w-8 h-8 rounded-lg border border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition-colors cursor-pointer"
                                       title="সম্পাদনা করুন"
                                     >
                                       ✏️
                                     </button>
                                     <button
-                                      onClick={() => handleDeleteBank(b)}
-                                      className="w-8 h-8 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center transition-colors"
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); handleDeleteBank(b); }}
+                                      className="w-8 h-8 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center transition-colors cursor-pointer"
                                       title="মুছে ফেলুন"
                                     >
                                       🗑️
