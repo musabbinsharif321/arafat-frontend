@@ -102,6 +102,20 @@ export function EngineerPortalView({
   const [selectedCommissionEntry, setSelectedCommissionEntry] = useState<
     PortalEngineerProfile['commission_entries'][number] | null
   >(null);
+  const [selectedClient, setSelectedClient] = useState<
+    NonNullable<PortalEngineerProfile['client_breakdown']>[number] | null
+  >(null);
+
+  const selectedClientEntries = useMemo(() => {
+    if (!selectedClient) return [];
+    const targetName = (selectedClient.customer_name || '').trim();
+    const targetSite = (selectedClient.site_name || '').trim();
+    return profile.commission_entries.filter((entry) => {
+      const eName = (entry.customer_name || 'সাধারণ গ্রাহক').trim();
+      const eSite = (entry.site_name || '').trim();
+      return eName === targetName && eSite === targetSite;
+    });
+  }, [selectedClient, profile.commission_entries]);
 
   const filteredCommissions = useMemo(() => {
     const q = commSearch.trim().toLowerCase();
@@ -987,9 +1001,11 @@ export function EngineerPortalView({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {clientBreakdown.map((item, idx) => (
-                <div
+                <button
+                  type="button"
                   key={`${item.customer_name}-${item.site_name}-${idx}`}
-                  className="bg-white rounded-3xl border border-[#e6dcc8] p-4 shadow-2xs space-y-3"
+                  onClick={() => setSelectedClient(item)}
+                  className="w-full text-left bg-white rounded-3xl border border-[#e6dcc8] hover:border-[#d4af37] hover:shadow-md p-4 shadow-2xs space-y-3 transition-all cursor-pointer group"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1005,7 +1021,7 @@ export function EngineerPortalView({
                         #{idx + 1}
                       </div>
                       <div className="min-w-0">
-                        <h4 className="text-sm font-extrabold text-[#0f293a] truncate">
+                        <h4 className="text-sm font-extrabold text-[#0f293a] group-hover:text-[#8c6b1c] transition-colors truncate">
                           {item.customer_name}
                         </h4>
                         {item.site_name ? (
@@ -1036,13 +1052,157 @@ export function EngineerPortalView({
                       সিমেন্ট: {fmtQty(item.cement_bags)} বস্তা
                     </span>
                   </div>
-                </div>
+
+                  <div className="pt-2 border-t border-[#f3ece0] flex items-center justify-between text-[11px] font-bold text-[#8c6b1c]">
+                    <span>কমিশন হিস্ট্রি ও চালান বিস্তারিত দেখুন</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                </button>
               ))}
             </div>
           )}
         </div>
       )}
       </div>
+
+      {/* Client Commission History Modal */}
+      {selectedClient && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3 sm:p-4"
+          onClick={() => setSelectedClient(null)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-[#e6dcc8] shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0f293a] to-[#1d425a] text-white flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#d4af37]/25 text-amber-200 text-[10px] font-bold">
+                  ক্লায়েন্ট কমিশন হিস্ট্রি
+                </span>
+                <h3 className="text-base sm:text-lg font-black mt-1 truncate">
+                  {selectedClient.customer_name}
+                </h3>
+                <p className="text-xs text-slate-200 truncate flex items-center gap-1 mt-0.5">
+                  <MapPin className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />
+                  {selectedClient.site_name || 'মূল অ্যাকাউন্ট'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedClient(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Summary KPI Strip */}
+            <div className="px-5 py-3 bg-[#faf8f5] border-b border-[#efe6d6] grid grid-cols-3 gap-2">
+              <div className="bg-white rounded-2xl border border-[#ece2d0] p-2.5 text-center">
+                <p className="text-[10px] font-bold text-[#7a6751]">মোট চালান</p>
+                <p className="text-sm font-black text-[#0f293a] mt-0.5">{selectedClient.sales_count}টি</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-[#ece2d0] p-2.5 text-center">
+                <p className="text-[10px] font-bold text-[#7a6751]">মোট মালামাল</p>
+                <p className="text-[11px] font-extrabold text-[#0f293a] mt-0.5 leading-tight">
+                  {selectedClient.rod_kg > 0 ? `রড ${fmtRodWeight(selectedClient.rod_kg)}` : ''}
+                  {selectedClient.rod_kg > 0 && selectedClient.cement_bags > 0 ? ' • ' : ''}
+                  {selectedClient.cement_bags > 0 ? `সিমেন্ট ${fmtQty(selectedClient.cement_bags)} বস্তা` : ''}
+                  {selectedClient.rod_kg <= 0 && selectedClient.cement_bags <= 0 ? '—' : ''}
+                </p>
+              </div>
+              <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200/80 p-2.5 text-center">
+                <p className="text-[10px] font-bold text-emerald-800">মোট প্রাপ্ত কমিশন</p>
+                <p className="text-sm font-black text-emerald-700 mt-0.5">
+                  + {fmtTaka(selectedClient.commission, c)}
+                </p>
+              </div>
+            </div>
+
+            {/* Invoice Commission History List */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-[#6b583e]">
+                  চালানভিত্তিক কমিশন হিস্ট্রি ({selectedClientEntries.length}টি)
+                </p>
+                <span className="text-[10px] font-semibold text-[#7a6751]">
+                  বিস্তারিত দেখতে চালানে ক্লিক করুন
+                </span>
+              </div>
+
+              {selectedClientEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#7a6751]">
+                  এই ক্লায়েন্টের কোনো চালান রেকর্ড পাওয়া যায়নি।
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {selectedClientEntries.map((entry) => {
+                    const breakdownCount = (entry.commission_breakdown || []).length;
+                    return (
+                      <button
+                        type="button"
+                        key={`client-entry-${entry.id}`}
+                        onClick={() => setSelectedCommissionEntry(entry)}
+                        className="w-full text-left p-3.5 rounded-2xl border border-[#e6dcc8] bg-white hover:border-[#d4af37] hover:bg-[#fffdf8] transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs sm:text-sm font-black text-[#0f293a] group-hover:text-[#8c6b1c] transition-colors">
+                              {entry.invoice_no}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7a6751]">
+                              <Calendar className="w-3 h-3" /> {entry.date}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {entry.rod_kg > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/70 font-bold text-[#6e5010]">
+                                রড: {fmtRodWeight(entry.rod_kg)}
+                              </span>
+                            )}
+                            {entry.cement_bags > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200/70 font-bold text-sky-900">
+                                সিমেন্ট: {fmtQty(entry.cement_bags)} বস্তা
+                              </span>
+                            )}
+                            {breakdownCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-700">
+                                {breakdownCount}টি ব্র্যান্ড/আইটেম
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right flex-shrink-0 space-y-1">
+                          <p className="text-sm font-black text-emerald-700 whitespace-nowrap">
+                            + {fmtTaka(entry.commission, c)}
+                          </p>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#8c6b1c]">
+                            <Eye className="w-3 h-3" /> বিস্তারিত
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3 bg-[#faf8f5] border-t border-[#efe6d6] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedClient(null)}
+                className="px-4 py-2 rounded-xl bg-[#0f293a] hover:bg-[#17394f] text-white text-xs font-bold transition cursor-pointer"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Commission Invoice Breakdown Details Modal */}
       {selectedCommissionEntry && (
